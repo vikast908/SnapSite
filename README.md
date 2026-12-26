@@ -147,7 +147,9 @@
 - Pause and resume at any time. If the browser restarts, the popup offers to resume
 - The ZIP contains an `index.html` list, and links between saved pages work offline
 
-SnapSite stays on the starting site, follows `robots.txt` unless you turn that off, waits 0.3 seconds between pages, and never opens sign-out links.
+SnapSite stays on the starting site, follows `robots.txt` unless you turn that off, waits 0.3 seconds between pages, and never opens sign-out links. Crawls use your signed-in session, so links that look like actions (`/account/delete`, `/cart/add`, `?action=remove`) are skipped too; SnapSite can only judge them by their address.
+
+Every page opened counts towards the maximum, including pages that fail or redirect to one already saved.
 
 ## What's Included
 
@@ -161,16 +163,12 @@ SnapSite stays on the starting site, follows `robots.txt` unless you turn that o
 ### Multi-Page Crawl
 ```
 site-capture.zip
-├── index.html        (first/home page)
-├── page-1.html       (subsequent pages)
-├── page-2.html
+├── index.html        (list of saved pages)
+├── home.html         (pages are named after their paths)
+├── docs-install.html
 ├── ...
-├── assets/           (deduplicated across all pages)
-│   ├── image-abc123.jpg
-│   ├── font-def456.woff2
-│   └── ...
-└── report/
-    └── README.md
+├── assets/           (shared by all pages, named by content hash)
+└── snapsite.json     (address, title and capture time of each page)
 ```
 
 ## Offline Compatibility
