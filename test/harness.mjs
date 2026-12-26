@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { existsSync } from 'node:fs';
 import { readFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -15,6 +16,9 @@ const types = { '.html': 'text/html', '.css': 'text/css', '.png': 'image/png', '
 // Two different files over the 500 KB embed threshold, so both land in assets/.
 const large = { 1: Buffer.concat([await readFile(path.join(fixtures, 'small.png')), randomBytes(600_000)]),
   2: Buffer.concat([await readFile(path.join(fixtures, 'bg.png')), randomBytes(600_000)]) };
+
+const systemFont = ['/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf', 'C:/Windows/Fonts/cour.ttf', '/System/Library/Fonts/Supplemental/Courier New.ttf']
+  .find((file) => existsSync(file));
 
 export async function serveFixtures() {
   const server = http.createServer(async (req, res) => {
@@ -34,7 +38,7 @@ export async function serveFixtures() {
       }
       if (url.pathname === '/font.ttf') {
         res.setHeader('content-type', 'font/ttf');
-        return res.end(await readFile('/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf'));
+        return res.end(await readFile(systemFont));
       }
       if (url.pathname === '/slow.png') await new Promise((resolve) => setTimeout(resolve, 3000));
       let body = await readFile(path.join(fixtures, path.basename(url.pathname === '/slow.png' ? 'small.png' : url.pathname)));

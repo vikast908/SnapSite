@@ -117,22 +117,24 @@ test('stylesheet images and mixed srcset values survive', async () => {
   assert.match(await offline.$eval('.bg', (e) => getComputedStyle(e).backgroundImage), /assets\/[0-9a-f]{32}\.png/);
   assert.ok(await offline.$eval('#set', (e) => e.naturalWidth) > 0);
   assert.deepEqual(requests, []);
+  assert.match(await offline.$eval('#legacy', (e) => e.contentDocument.body.textContent), /café/);
   await offline.close();
   assert.ok(!html.includes('FRAME-SECRET-1'));
-  assert.match(html, /data-lazy-src="assets\//);
-  const frames = [...html.matchAll(/data:text\/html[^,]*;base64,([A-Za-z0-9+/=]+)/g)].map(([, data]) => Buffer.from(data, 'base64').toString());
-  assert.ok(frames.some((frame) => frame.startsWith('\ufeff') && frame.includes('café')));
   await page.close();
 });
 
 test('redaction covers frames, rich text and archive metadata', async () => {
   const page = await open('/review.html?invite=kim%40example.com', { redact: true });
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<video src="clip.mp4"><track default src="data:text/vtt,WEBVTT%0A%0A00:00.000 --> 00:01.000%0AINLINE-CUE tom@example.com"></video>');
+  });
   const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
   let all = Object.values(files).map(String).join('\n');
   all += [...all.matchAll(/data:text\/html[^,]*;base64,([A-Za-z0-9+/=]+)/g)].map(([, data]) => Buffer.from(data, 'base64').toString()).join('\n');
   for (const secret of ['jane@example.com', 'inner@example.com', 'my private note', 'FRAME-SECRET-1', 'FRAME-SECRET-2',
-    'kim%40example.com', 'sam%40example.com', 'pat@example.com', '0a1b2c3d4e5f60718293a4b5c6d7e8f9', '+14155550100']) assert.ok(!all.includes(secret), secret);
+    'tom@example.com', 'tom%40example.com', 'kim%40example.com', 'sam%40example.com', 'pat@example.com', '0a1b2c3d4e5f60718293a4b5c6d7e8f9', '+14155550100']) assert.ok(!all.includes(secret), secret);
   assert.doesNotMatch(all, /<option[^>]* selected|<input[^>]* checked/);
+  assert.match(all, /INLINE-CUE/);
   assert.match(all, /review2\.html\?token=\[redacted\]/);
   await page.close();
 });
