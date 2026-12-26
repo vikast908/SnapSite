@@ -2496,7 +2496,13 @@ const CONFIG = Object.assign({
 
           let blob = await downloadWithTimeout(url, info);
           if (blob?.type.startsWith('text/html')) {
-            blob = new Blob([SnapSiteSanitize.sanitizeHtml(await blob.text(), CONFIG)], { type: blob.type });
+            const head = await blob.slice(0, 1024).text();
+            const [, charset] = /charset\s*=\s*["']?([\w-]+)/i.exec(blob.type) || /<meta[^>]*charset\s*=\s*["']?([\w-]+)/i.exec(head) || [];
+            let decoder;
+            try { decoder = new TextDecoder(charset); } catch { decoder = new TextDecoder(); }
+            // The byte order mark overrides any charset the document declares.
+            const html = SnapSiteSanitize.sanitizeHtml(decoder.decode(await blob.arrayBuffer()), CONFIG);
+            blob = new Blob(['\ufeff', html], { type: 'text/html;charset=utf-8' });
           }
           // Embedded files grow by a third as base64.
           const savedBytes = blob ? (blob.size < EMBED_THRESHOLD ? Math.ceil(blob.size / 3) * 4 : blob.size) : 0;
@@ -2698,7 +2704,7 @@ const CONFIG = Object.assign({
     }
 
     // Pass 1: single-URL attributes (src, href, poster, data-*)
-    const ATTR_URL_RE = /((?<![\w-])(?:src|href|poster|data-src|data-lazy|data-original|data-url|data-image|data-bg|data-background)\s*=\s*)(["'])([^"']+)\2/gi;
+    const ATTR_URL_RE = /((?<![\w-])(?:src|href|poster|data-(?!snapsite-|gi-)[\w-]+)\s*=\s*)(["'])([^"']+)\2/gi;
     modifiedHtml = modifiedHtml.replace(ATTR_URL_RE, (match, lead, quote, value) => {
       const rep = urlMap.get(value);
       return rep ? `${lead}${quote}${rep}${quote}` : match;
@@ -3983,6 +3989,7 @@ const CONFIG = Object.assign({
 
     const describe = CONFIG.redact ? SnapSiteSanitize.redactText : (text) => text;
     const pageTitle = describe(document.title);
+    const pageUrl = CONFIG.redact ? SnapSiteSanitize.redactUrl(window.location.href) : window.location.href;
 
     // ==================== CRAWL MODE BRANCH (v2.0) ====================
     if (isCrawlMode) {
@@ -4032,7 +4039,7 @@ const CONFIG = Object.assign({
       browserAPI.runtime.sendMessage({
         type: 'PAGE_CAPTURED',
         pageData: {
-          url: describe(window.location.href),
+          url: pageUrl,
           title: pageTitle,
           html: finalHtml
         },
@@ -4105,7 +4112,7 @@ const CONFIG = Object.assign({
     const activeLibsFromGlobals = Object.entries(globalLibraryFlags).filter(([_, v]) => v).map(([k]) => k);
     const readme = `# Captured Page Information
 
-URL: ${describe(window.location.href)}
+URL: ${pageUrl}
 Title: ${pageTitle}
 Captured: ${new Date().toISOString()}
 SnapSite Version: 2.1.0

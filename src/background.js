@@ -10,14 +10,10 @@ console.log('[SnapSite BG] Background script loaded (v2.0)');
 
 // Merge defaults with any user overrides from storage. Runs lazily so each
 // capture picks up the latest settings without requiring a reload.
+// Fails when settings cannot be read: the defaults would save an unredacted page.
 async function getEffectiveConfig() {
-  try {
-    const stored = await browserAPI.storage.sync.get(['snapsiteOptions']);
-    const overrides = stored?.snapsiteOptions || {};
-    return { ...defaults, ...overrides };
-  } catch {
-    return { ...defaults };
-  }
+  const { snapsiteOptions = {} } = await browserAPI.storage.sync.get(['snapsiteOptions']);
+  return { ...defaults, ...snapsiteOptions };
 }
 
 // Track which tabs are currently capturing to prevent duplicate injections

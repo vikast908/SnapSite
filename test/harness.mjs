@@ -84,12 +84,13 @@ export async function launch() {
     while (!name) {
       if (Date.now() - started > timeout) throw new Error('No download within the time limit');
       await new Promise((r) => setTimeout(r, 200));
-      name = (await readdir(downloads)).find((f) => !before.has(f) && /\.(zip|html)$/.test(f));
+      name = (await readdir(downloads)).find((f) => !before.has(f) && /\.(zip|html?)$/.test(f));
     }
     const seconds = (Date.now() - started) / 1000;
     await popup.close();
     const data = await readFile(path.join(downloads, name));
-    if (name.endsWith('.html')) return { files: { 'index.html': data }, zipBytes: data.length, seconds };
+    // Chrome on Windows saves HTML as .htm.
+    if (/\.html?$/.test(name)) return { files: { 'index.html': data }, zipBytes: data.length, seconds };
     const zip = await JSZip.loadAsync(data);
     const files = {};
     for (const f of Object.values(zip.files)) if (!f.dir) files[f.name] = await f.async('nodebuffer');
