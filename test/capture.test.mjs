@@ -84,6 +84,9 @@ test('stylesheet images and mixed srcset values survive', async () => {
   assert.match(html, /\.bg\{[^}]*url\("?data:image\/png/);
   assert.match(html, /srcset="data:image\/gif;base64,R0lGOD\S+ 1x, data:image\/png;base64,\S+ 2x"/);
   assert.ok(!html.includes('FRAME-SECRET-1'));
+  assert.match(html, /data-lazy-src="assets\//);
+  const frames = [...html.matchAll(/data:text\/html[^,]*;base64,([A-Za-z0-9+/=]+)/g)].map(([, data]) => Buffer.from(data, 'base64').toString());
+  assert.ok(frames.some((frame) => frame.startsWith('\ufeff') && frame.includes('café')));
   await page.close();
 });
 
