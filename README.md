@@ -2,7 +2,7 @@
 
 **Save web pages offline.** SnapSite is a browser extension that saves a page, or a whole site, as files that open without a connection.
 
-![The SnapSite popup over a map of a web page, with the words: Save the page you are reading](branding/screenshot-1-capture.jpg)
+![A Wikipedia article in the browser with the SnapSite popup open, ready to save the page](branding/screenshot-1-capture.jpg)
 
 [Website](https://snapsitee.vercel.app) | [Chrome Web Store](https://chromewebstore.google.com/detail/snapsite/ibbcjimdiaebhhjefonapllmnkdjogph) | [Privacy policy](PRIVACY_POLICY.md)
 
@@ -32,7 +32,7 @@ For a ZIP, extract it and open `index.html`:
 
 ## Save a site
 
-![Six saved pages drawn as islands joined by ferry routes, beside the popup during a crawl](branding/screenshot-3-crawl.jpg)
+![The popup set to save a whole site, and the popup during a crawl with 18 of 47 pages saved](branding/screenshot-3-crawl.jpg)
 
 1. Open any page on the site, click the SnapSite icon and choose **Whole site**
 2. Set the maximum number of pages (up to 1,000). **Choose which pages** has paths to include or skip

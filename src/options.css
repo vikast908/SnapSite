@@ -2,7 +2,7 @@
 
 header { padding: 24px 0 32px; }
 header h1 { margin-top: 28px; font-size: 32px; font-weight: 800; line-height: 1.15; letter-spacing: -0.02em; }
-header p { color: var(--on-sea-soft); font-size: 15px; }
+header p { color: var(--on-header-soft); font-size: 15px; }
 
 main { padding: 12px 0 64px; }
 section {

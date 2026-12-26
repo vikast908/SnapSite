@@ -16,24 +16,24 @@
 
 :root {
   color-scheme: light dark;
-  --ground: light-dark(#eaf4f2, #0b2321);
-  --surface: light-dark(#ffffff, #12322f);
-  --ink: light-dark(#0f2f2c, #e9f5f3);
-  --ink-soft: light-dark(#486460, #a5c1bc);
-  --line: light-dark(#c6dcd8, #2b524d);
-  --control-line: light-dark(#76938e, #6b918b);
-  --sea: light-dark(#0b7a72, #0a5750);
-  --sea-shallow: light-dark(#14958a, #0e6c64);
-  --on-sea: #ffffff;
-  --on-sea-soft: #ebf9f7;
-  --selected: light-dark(#dff1ee, #1a4540);
-  --accent: light-dark(#0b7a72, #45cdbd);
-  --road: #ffc629;
-  --road-hover: #ffd35c;
-  --on-road: #0f2f2c;
+  --ground: light-dark(#f3f6f9, #0b1120);
+  --surface: light-dark(#ffffff, #151f32);
+  --ink: light-dark(#0f1b2d, #f1f5f9);
+  --ink-soft: light-dark(#4b5b70, #a3b1c6);
+  --line: light-dark(#d5dde6, #2a3750);
+  --control-line: light-dark(#7b8aa0, #7587a3);
+  --header: light-dark(#0f1a2e, #111b2f);
+  --header-hover: #24344f;
+  --on-header: #ffffff;
+  --on-header-soft: #b9c6d8;
+  --selected: light-dark(#e1f5f2, #113a3e);
+  --accent: light-dark(#0b7a72, #2dd4bf);
+  --primary: light-dark(#0b7a72, #2dd4bf);
+  --primary-hover: light-dark(#09655e, #5ee3d2);
+  --on-primary: light-dark(#ffffff, #06231f);
   --danger: light-dark(#b3261e, #ffa79e);
   --danger-ground: light-dark(#fdecea, #45211e);
-  --focus: light-dark(#0f2f2c, #ffffff);
+  --focus: light-dark(#0f1b2d, #ffffff);
 }
 
 :root[data-theme="light"] { color-scheme: light; }
@@ -54,7 +54,7 @@ fieldset { min-width: 0; border: 0; }
 button, input, textarea { font: inherit; color: inherit; }
 svg { display: block; }
 a { color: var(--accent); text-underline-offset: 3px; }
-::selection { background: var(--road); color: var(--on-road); }
+::selection { background: var(--primary); color: var(--on-primary); }
 [hidden] { display: none !important; }
 
 :focus-visible {
@@ -62,8 +62,8 @@ a { color: var(--accent); text-underline-offset: 3px; }
   outline-offset: 2px;
 }
 
-.sea { background: var(--sea); color: var(--on-sea); }
-.sea :focus-visible { outline-color: var(--road); }
+.header { background: var(--header); color: var(--on-header); }
+.header :focus-visible { outline-color: #2dd4bf; }
 
 .brand {
   display: flex;
@@ -98,12 +98,12 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .button.primary {
   min-height: 48px;
   border-color: transparent;
-  background: var(--road);
-  color: var(--on-road);
+  background: var(--primary);
+  color: var(--on-primary);
   font-size: 16px;
   font-weight: 800;
 }
-.button.primary:hover:enabled { background: var(--road-hover); }
+.button.primary:hover:enabled { background: var(--primary-hover); }
 .button.danger { color: var(--danger); }
 
 /* A row of radio buttons that reads as one control. */
@@ -114,7 +114,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
   gap: 2px;
   padding: 3px;
   border-radius: 10px;
-  background: light-dark(#cfe4e0, #0a1d1b);
+  background: light-dark(#e2e8ef, #070c17);
 }
 .segments label { position: relative; cursor: pointer; }
 .segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
@@ -127,7 +127,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
   font-weight: 600;
   transition: background-color 150ms;
 }
-.segments label:hover span { background: light-dark(#dcecea, #14322f); }
+.segments label:hover span { background: light-dark(#edf1f5, #1b2740); }
 .segments :checked + span { background: var(--surface); font-weight: 800; }
 .segments :focus-visible + span { outline: 2px solid var(--focus); outline-offset: 1px; }
 

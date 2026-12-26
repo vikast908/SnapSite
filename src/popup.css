@@ -15,7 +15,7 @@ header { padding: 12px 16px 16px; }
   background: none;
   cursor: pointer;
 }
-.settings:hover { background: var(--sea-shallow); }
+.settings:hover { background: var(--header-hover); }
 
 h1 {
   display: -webkit-box;
@@ -28,8 +28,7 @@ h1 {
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
-/* Maps letter water in italics. */
-.host { margin-top: 2px; color: var(--on-sea-soft); font-style: italic; overflow-wrap: anywhere; }
+.host { margin-top: 2px; color: var(--on-header-soft); overflow-wrap: anywhere; }
 
 .view { display: grid; gap: 16px; padding: 16px; }
 .stack { display: grid; gap: 12px; }
@@ -67,7 +66,7 @@ details .stack { margin-top: 12px; }
 .actions.column { flex-direction: column; align-items: stretch; }
 #elapsed { font-variant-numeric: tabular-nums; }
 
-/* The road from the page to the file. Its stops are the steps of a capture. */
+/* The steps of a capture. */
 .route { display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; }
 .route li {
   position: relative;
@@ -83,7 +82,7 @@ details .stack { margin-top: 12px; }
   left: -50%;
   width: 100%;
   height: 6px;
-  background: linear-gradient(var(--road) 0 0) no-repeat 0 / var(--reached, 0%) 100%, var(--line);
+  background: linear-gradient(var(--primary) 0 0) no-repeat 0 / var(--reached, 0%) 100%, var(--line);
   transition: background-size 250ms;
 }
 .route li:first-child::before { display: none; }
@@ -100,12 +99,12 @@ details .stack { margin-top: 12px; }
   transition: border-color 250ms, background-color 250ms;
 }
 .route .passed, .route .here { --reached: 100%; color: var(--ink); }
-.route .passed::after { border-color: var(--road); background: var(--road); }
+.route .passed::after { border-color: var(--primary); background: var(--primary); }
 .route .here { font-weight: 800; }
-.route .here::after { border-color: var(--ink); background: var(--road); }
+.route .here::after { border-color: var(--ink); background: var(--primary); }
 
 .track { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
-.track div { width: 0; height: 100%; border-radius: 5px; background: var(--road); transition: width 250ms; }
+.track div { width: 0; height: 100%; border-radius: 5px; background: var(--primary); transition: width 250ms; }
 
 .tally { display: flex; gap: 20px; }
 .tally:empty { display: none; }
@@ -117,7 +116,7 @@ details .stack { margin-top: 12px; }
 .confirm { display: grid; gap: 12px; padding: 14px; border-radius: 10px; background: var(--danger-ground); font-weight: 600; }
 .confirm .button { flex: 1; }
 
-.mark { padding: 8px; border-radius: 50%; background: var(--sea); color: var(--on-sea); }
+.mark { padding: 8px; border-radius: 50%; background: var(--primary); color: var(--on-primary); }
 .mark .bad, [data-kind="failed"] .mark .good { display: none; }
 [data-kind="failed"] .mark { background: var(--danger-ground); color: var(--danger); }
 [data-kind="failed"] .mark .bad { display: block; }
