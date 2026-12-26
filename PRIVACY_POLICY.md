@@ -4,9 +4,11 @@
 
 SnapSite is a browser extension that saves web pages, or whole sites, as files you can open offline. Pages are processed on your computer. The developer does not receive any of your data.
 
-## What we collect
+## What SnapSite handles
 
-Nothing. SnapSite has no analytics, no tracking, no accounts and no server of its own. Your captured pages, browsing history and settings are never sent to the developer, sold or shared.
+When you start a save, SnapSite reads the content of the pages being saved, such as text, images, links and form entries, with their addresses and titles. It uses this only to make the file you asked for, and it stays on your computer.
+
+The developer receives none of it. SnapSite has no analytics, no tracking, no accounts and no server of its own. Your captured pages, browsing history and settings are never sent to the developer, sold or shared.
 
 ## What is stored on your computer
 
@@ -48,6 +50,10 @@ A saved file contains what the page showed you, which can include personal infor
 | `unlimitedStorage` | Hold large captures in the browser until they are saved |
 
 SnapSite reads a page only when you start a capture or a crawl.
+
+## Limited use
+
+SnapSite's use of information received from Google APIs adheres to the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/policies), including the Limited Use requirements. Your data is used only to save pages for you. It is never sold, used for advertising or credit decisions, or read by the developer.
 
 ## Children's privacy
 
