@@ -91,11 +91,14 @@ test('stylesheet images and mixed srcset values survive', async () => {
 });
 
 test('redaction covers frames, rich text and archive metadata', async () => {
-  const page = await open('/review.html', { redact: true });
+  const page = await open('/review.html?invite=kim%40example.com', { redact: true });
   const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
   let all = Object.values(files).map(String).join('\n');
   all += [...all.matchAll(/data:text\/html[^,]*;base64,([A-Za-z0-9+/=]+)/g)].map(([, data]) => Buffer.from(data, 'base64').toString()).join('\n');
-  for (const secret of ['jane@example.com', 'inner@example.com', 'my private note', 'FRAME-SECRET-1', 'FRAME-SECRET-2']) assert.ok(!all.includes(secret), secret);
+  for (const secret of ['jane@example.com', 'inner@example.com', 'my private note', 'FRAME-SECRET-1', 'FRAME-SECRET-2',
+    'kim%40example.com', 'sam%40example.com', 'pat@example.com', '0a1b2c3d4e5f60718293a4b5c6d7e8f9', '+14155550100']) assert.ok(!all.includes(secret), secret);
+  assert.doesNotMatch(all, /<option[^>]* selected|<input[^>]* checked/);
+  assert.match(all, /review2\.html\?token=\[redacted\]/);
   await page.close();
 });
 

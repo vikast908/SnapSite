@@ -3989,8 +3989,7 @@ const CONFIG = Object.assign({
 
     const describe = CONFIG.redact ? SnapSiteSanitize.redactText : (text) => text;
     const pageTitle = describe(document.title);
-    const { origin, pathname, search, hash } = window.location;
-    const pageUrl = origin + describe(pathname + search + hash);
+    const pageUrl = CONFIG.redact ? SnapSiteSanitize.redactUrl(window.location.href) : window.location.href;
 
     // ==================== CRAWL MODE BRANCH (v2.0) ====================
     if (isCrawlMode) {
