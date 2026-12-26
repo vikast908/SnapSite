@@ -1,4 +1,5 @@
 // Turns frame snapshots into one page record plus content-addressed assets.
+import '../sanitize.js';
 import { rewriteCss } from './css.js';
 
 const EXTENSIONS = {
@@ -116,6 +117,14 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
 
   const waitsFor = (url, target) => url === target || [...(imports.get(url) ?? [])].some((next) => waitsFor(next, target));
 
+  // Browsers refuse to load captions from file: pages, so they are embedded.
+  async function captions(url) {
+    const blob = await download(url);
+    if (!blob) return MISSING;
+    const text = await blob.text();
+    return `data:text/vtt;charset=utf-8,${encodeURIComponent(config.redact ? globalThis.SnapSiteSanitize.redactText(text) : text)}`;
+  }
+
   // Returns the stored file name of a stylesheet, or null. An import that closes a cycle is dropped.
   function stylesheet(url, importer) {
     if (importer) {
@@ -172,6 +181,7 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
         const css = await processCss(ref.text, ref.base, 'assets/');
         return css.replace(/<\/(style)/gi, '<\\/$1');
       }
+      if (ref.kind === 'track') return captions(ref.url);
       const name = ref.kind === 'style' ? await stylesheet(ref.url) : await asset(ref.url, ref.kind);
       return name ? `assets/${name}` : MISSING;
     }));

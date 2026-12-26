@@ -348,7 +348,10 @@
           case 'video':
           case 'audio': copyMedia(node, copy); break;
           case 'source': return null;
-          case 'track': return null;
+          case 'track':
+            if (!node.src) return null;
+            copy.setAttribute('src', assetRef(node.src, 'track'));
+            return copy;
           case 'canvas': copyCanvas(node, copy); break;
           case 'iframe':
           case 'frame': copyFrame(node, copy); break;
