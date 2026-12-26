@@ -1,294 +1,118 @@
 # SnapSite
 
-**Save webpages offline with full source code & assets.** Snapshot a page or crawl multiple pages into offline-ready ZIP files. Captures everything: images, fonts, SVGs, videos, CSS, animations, forms, tables, and more.
-
-**Works on all major browsers.**
+**Save web pages offline.** SnapSite is a browser extension that saves a page, or a whole site, as files that open without a connection.
 
 ![SnapSite Screenshot](branding/screenshot-1-capture.jpg)
 
-## Features
-
-### Cross-Browser Support
-- Full support via modern extension APIs (Manifest V3)
-- Native WebExtension support across all platforms
-- Unified codebase works on all major desktop browsers
-
-### Modern CSS Support (12 @-rules)
-- **@container**: Container queries for responsive components
-- **@layer**: CSS Cascade Layers for style organization
-- **@supports**: Feature queries for progressive enhancement
-- **@scope**: CSS Scope for component isolation
-- **@media print**: Print stylesheet preservation
-- **@scroll-timeline**: Scroll-driven animations
-- **@counter-style**: Custom list markers
-- **@page**: Print page settings
-- **@font-feature-values**: OpenType font features
-- Plus existing: @keyframes, @property, @font-face
-
-### Shadow DOM & Web Components
-- **Recursive shadow root traversal**: Captures content from open shadow roots
-- **Shadow DOM assets**: Images, backgrounds, SVGs from web components
-- **Declarative Shadow DOM**: Handles `<template shadowroot>`
-
-### Form State Preservation
-- **All input types**: text, email, checkbox, radio, date, range, color, etc.
-- **Textarea content**: Preserved as textContent
-- **Select elements**: Selected option marked
-- **Contenteditable**: innerHTML preserved
-- **Datalist options**: Autocomplete suggestions kept
-
-### HTML5 Element Support
-- **`<dialog>`**: Open/closed state preserved
-- **`<details>/<summary>`**: Accordion states (FAQs, collapsibles)
-- **`<progress>/<meter>`**: Value preservation
-- **`<output>`**: Calculated form values
-- **`<map>/<area>`**: Image map coordinates
-- **`<template>`**: Content detection
-- **Popover API**: `[popover]` element states
-- **Inert attribute**: Non-interactive region marking
-
-### Cross-Origin & Embed Handling
-- **YouTube embeds**: Thumbnail placeholders with video link
-- **Vimeo embeds**: Placeholder with link
-- **PDF embeds**: Download link fallback
-- **Generic iframes**: Styled placeholders with hostname
-
-### Enhanced Asset Discovery
-- **Clip-path URLs**: External SVG clip-path references
-- **Mask images**: CSS mask-image external URLs
-- **Noscript content**: Made visible for offline viewing
-- **Color scheme**: Theme-color and prefers-color-scheme preserved
-
-### Accessibility Preservation
-- **ARIA states**: expanded, selected, checked, hidden
-- **Inert regions**: Preserved for screen readers
-- **Semantic HTML**: All HTML5 elements maintained
-
-### Smart Asset Filtering
-- **Skips tracking scripts**: Google Analytics, GTM, Facebook Pixel, Hotjar, etc.
-- **Skips analytics**: Mixpanel, Segment, Amplitude, FullStory, etc.
-- **Skips third-party widgets**: Intercom, Drift, Zendesk, Crisp, etc.
-- **40+ patterns**: Automatically filters scripts that would fail offline
-- **Faster captures**: No wasted time on assets that will be blocked
-
-### Table Enhancement
-- **Sticky headers**: Position and styles preserved
-- **Virtualized tables**: Transform removal for complete capture
-- **Cell dimensions**: Width preservation
-
-### Improved Reliability
-- **UTF-8 encoding**: Charset meta tag injection prevents garbled characters
-- **10s timeout per asset** (was 30s) - prevents hanging on blocked resources
-- **15s hard limit** - ensures no single asset blocks the entire capture
-- **Early abort**: Stops retrying when resources are blocked by ad blockers
-- **Progress tracking**: Shows skipped assets count during download
-
-### Asset Capture
-- **Comprehensive asset discovery**: srcset, picture elements, Open Graph images, Twitter cards
-- **All CSS properties**: mask-image, clip-path, cursor, filter, border-image, shape-outside
-- **Pseudo-element capture**: ::before and ::after content URLs
-- **Data attribute scanning**: Automatically finds images in data-src, data-bg, data-image, etc.
-- **Modern image formats**: AVIF, WebP, JPEG XL support
-
-### Enhanced Limits (10x increase)
-- **50,000 max assets** (was 2,000)
-- **25 concurrent downloads** (was 15)
-- **500KB embed threshold** (was 100KB) - more assets embedded inline
-- **2GB max ZIP size** (was 1GB)
-
-### Smarter Downloads
-- **2 optimized fetch strategies** (was 4) - faster failure detection
-- **Background fallback**: Uses extension context for CORS-blocked resources
-- **Cache-first fetching**: Uses browser cache when available
-- **Better error recovery**: Continues even when some assets fail
-
-### Media & Fonts
-- **Video tracks**: Captures subtitles and caption files
-- **Audio elements**: Full audio file capture
-- **All font variants**: Every weight, style, and format
-- **Icon fonts**: FontAwesome, Material Icons fully captured
-
-### Enhanced Animation Capture
-- **CSS Hover States**: `:hover`, `:focus`, `:active` rules extracted and preserved
-- **JS Animation Libraries**: Detection for GSAP, Anime.js, Framer Motion, Lottie, ScrollMagic
-- **Scroll-Triggered Animations**: Programmatic scrolling to capture all animation states
-- **Multi-Frame Canvas**: Captures 5 frames from animated canvas elements
-- **Video Poster Extraction**: Automatic poster image capture for video elements
-
-### CSS-in-JS Support
-- Extracts styles from styled-components, Emotion, Linaria, JSS
-- Preserves dynamic styles that would otherwise be lost
-
-### Performance Improvements
-- **25 concurrent downloads** for fast asset fetching
-- **SHA-256 deduplication** prevents redundant asset downloads
-- **URL normalization** strips tracking params (utm_*, fbclid, gclid)
-- **50,000 max assets** for larger sites
-
 ## Install
 
+SnapSite works in Chrome, Edge and other Chromium browsers. Firefox and Safari are not supported: exports rely on Chromium's offscreen documents.
+
 1. Download or clone this repository
-2. Open your browser's extension management page and enable Developer mode
-3. Click "Load unpacked" (or equivalent) and select the `SnapSite/` folder
-4. Pin SnapSite in the toolbar for easy access
+2. Open `chrome://extensions` and turn on Developer mode
+3. Click **Load unpacked** and select the folder that contains `manifest.json`
+4. Pin SnapSite in the toolbar
 
-## Use
+## Save a page
 
-### Single Page Capture
-- Open a normal, finite page (blog, docs, landing page)
-- Click the SnapSite icon and select **"Single Page"**
-- Click **Start capture** and save the ZIP
-- Unzip and open `index.html` - works completely offline with no console errors
+1. Open the page, click the SnapSite icon and choose **Single Page**
+2. Choose a ZIP, or a single HTML file with everything inside it
+3. Click **Capture page**
 
-### Multi-Page Site Crawl
-- Open any page on the site, click the SnapSite icon and select **"Crawl Site"**
-- Set the maximum number of pages (up to 1,000) and, if you like, paths to include or skip
-- Pages open in up to three muted background tabs; your current tab is not touched
-- Pause and resume at any time. If the browser restarts, the popup offers to resume
-- The ZIP contains an `index.html` list, and links between saved pages work offline
+For a ZIP, extract it and open `index.html`:
+
+```
+├── index.html
+├── assets/           (named by content hash, so each file is stored once)
+└── snapsite.json     (address, title and capture time)
+```
+
+## Save a site
+
+1. Open any page on the site, click the SnapSite icon and choose **Crawl Site**
+2. Set the maximum number of pages (up to 1,000) and, if you like, paths to include or skip
+3. Click **Start crawl**
+
+Pages open in up to three muted background tabs; your current tab is not touched. You can pause and resume at any time, or save the pages captured so far. If the browser restarts, the popup offers to resume.
+
+```
+├── index.html        (list of saved pages)
+├── home.html         (pages are named after their paths)
+├── docs-install.html
+├── ...
+├── assets/           (shared by all pages)
+└── snapsite.json     (address, title and capture time of each page)
+```
+
+Links between saved pages work offline.
 
 SnapSite stays on the starting site, follows `robots.txt` unless you turn that off, waits 0.3 seconds between pages, and never opens sign-out links. Crawls use your signed-in session, so links that look like actions (`/account/delete`, `/cart/add`, `?action=remove`) are skipped too; SnapSite can only judge them by their address.
 
 Every page opened counts towards the maximum, including pages that fail or redirect to one already saved.
 
-## What's Included
+## What is saved
 
-### Single Page Capture
-- `index.html`: DOM snapshot with local asset paths and preserved animations
-- `assets/`: downloaded CSS/JS/images/fonts/media/videos
-- `report/README.md` and `report/fetch-report.json`: human + machine summary
-- `quick-check.html`: loads `index.html` in an iframe and summarizes the report
-- `report/asset-manifest.json`: original URL + local path, bytes, mime, sha256
+SnapSite saves the page as rendered, on a copy, and leaves the live page unchanged apart from scrolling through it to load lazy content.
 
-### Multi-Page Crawl
-```
-site-capture.zip
-├── index.html        (list of saved pages)
-├── home.html         (pages are named after their paths)
-├── docs-install.html
-├── ...
-├── assets/           (shared by all pages, named by content hash)
-└── snapsite.json     (address, title and capture time of each page)
-```
+| Content | How it is saved |
+|---|---|
+| Stylesheets | Complete, so hover effects, media queries and CSS animations keep working. Includes styles added by scripts |
+| Images | The version the browser chose, including lazy-loaded images, CSS backgrounds and SVG sprites |
+| Fonts | The ones the page used; a crawl keeps every font its stylesheets mention |
+| Video and audio | Files up to 25 MB, with captions. Larger videos keep a still image when one can be read |
+| Canvas | As an image |
+| Iframes | Their content, including frames from other sites |
+| Web components | Open and closed shadow roots |
+| Forms | What you typed or selected. Passwords and hidden fields are never saved |
 
-## Offline Compatibility
+Scripts are removed by default, and a Content Security Policy in the saved file blocks requests to the network.
 
-SnapSite embeds or bundles the assets it finds so captures open offline. Some complex sites still lose styling or request missing files; see [Testing](#testing) for how fidelity is measured.
+### Limits
 
-### Automatic Filtering (v2.1)
-The following script types are automatically skipped during capture:
-- **Analytics**: Google Analytics, GTM, Mixpanel, Segment, Amplitude
-- **Tracking**: Facebook Pixel, Hotjar, FullStory, Mouseflow, Crazy Egg
-- **Widgets**: Intercom, Drift, Zendesk, Crisp, Tawk.to, LiveChat
-- **Auth**: Google Sign-In, Facebook Login, reCAPTCHA
-- **Error tracking**: Sentry, Bugsnag, Rollbar, LogRocket
-- **A/B testing**: Optimizely, VWO
-
-### Asset Handling
-- **CSS Inlined**: All stylesheets embedded directly in HTML
-- **Fonts Embedded**: Web fonts converted to base64 (up to 500KB each)
-- **Images Embedded**: Assets under 500KB embedded as base64 data URIs
-- **Large Assets**: Saved to `assets/` folder with correct references
-- **srcset Preserved**: All responsive image variants captured
-- **UTF-8 Encoding**: Charset declaration ensures correct character display
-
-### Comprehensive Asset Types
-| Asset Type | Captured |
-|------------|----------|
-| Images (jpg, png, gif, webp, avif) | Yes |
-| SVG (inline, external, sprites) | Yes |
-| Fonts (woff, woff2, ttf, otf, eot) | Yes |
-| Videos (mp4, webm) + posters | Yes |
-| Audio (mp3, wav, ogg) | Yes |
-| CSS (external, inline, computed) | Yes |
-| Favicons (all sizes) | Yes |
-| Open Graph / Twitter images | Yes |
-| Background images | Yes |
-| Mask images / clip-paths | Yes |
-| Cursor images | Yes |
-| Subtitles / captions (vtt, srt) | Yes |
-| Shadow DOM content | Yes |
-| Form states | Yes |
-
-### Why This Matters
-When you open a captured page from `file://`, browsers enforce strict security:
-- CORS blocks loading external scripts/fonts
-- CSP policies block inline styles
-- Relative paths resolve incorrectly
-
-SnapSite handles all of this automatically so your captured pages just work.
-
-## Animation & Modern CSS Support
-- **CSS Keyframe Animations**: All `@keyframes` rules are extracted and preserved
-- **CSS @property**: Modern CSS custom properties with animation support captured
-- **CSS Container Queries**: `@container` rules for responsive components
-- **CSS Cascade Layers**: `@layer` declarations preserved
-- **CSS Scope**: `@scope` rules for component isolation
-- **Hover/Focus/Active States**: Pseudo-class rules captured as `.gi-hover-*` classes
-- **Computed Animation States**: Animation properties (duration, timing, delay) preserved
-- **Backdrop Blur & Effects**: Modern CSS filter effects like backdrop-filter maintained
-- **Tailwind Animations**: Dynamic animation classes from Tailwind CSS preserved
-- **Transform & Transition**: All transform and transition properties captured
-- **SVG Animations**: Inline SVG animations preserved
-- **Canvas Elements**: Animated canvas elements capture multiple frames
-- **Video Support**: Video elements included with poster images and controls
-- **Scroll Animations**: @scroll-timeline and animation-timeline support
-
-### Animation Library Detection
-SnapSite detects and notes the presence of:
-- **GSAP / TweenMax / TweenLite**: Animation library states captured
-- **Anime.js**: Animation states preserved
-- **Framer Motion**: React animation data captured
-- **Lottie / Bodymovin**: Animation player detection
-- **ScrollMagic / ScrollTrigger**: Scroll animation states
-- **AOS (Animate On Scroll)**: Intersection-based animations
-
-## Carousel Support
-- Automatically detects and expands all carousel slides
-- Supported libraries: Slick, Swiper, Bootstrap Carousel, Splide, Keen Slider, Owl Carousel, Flickity, Glide
-- All slides displayed vertically in the captured page
-- Navigation controls automatically hidden since all content is visible
-
-## Endless Pages & Limits
-- Heuristic auto-scrolls until bottom is stable
-- Caps: runtime, max assets, ZIP size, and concurrency (configurable in Options)
-- Optional denylist in settings to block specific URL patterns
+- Menus, tabs and carousels stay as they were when you saved the page. **Interactive mode** keeps the page's scripts, so they may work, but some sites break.
+- Animations run by scripts are frozen.
+- Endless pages are scrolled up to 50 screens. Crawled pages load in background tabs and are not scrolled, so content added on scroll may be missing.
+- Streamed video is not saved.
+- Canvases that contain images from other sites cannot be read.
+- Browser pages such as `chrome://` and the Chrome Web Store cannot be captured.
 
 ## Settings
-- Options page lets you adjust caps, redact behavior, denylist, and whether to save without prompt
-- **Theme**: Light, Dark, or Auto (system)
-- **Strip Scripts**: Optionally remove scripts and inline handlers for offline safety
-- **Redaction**: Off by default. Enable "Redact authenticated text" to replace sensitive text in saved HTML
-- **Crawl settings**: Max pages, delay between captures, memory warnings
-- **Animation settings**: Hover states, scroll animations, canvas frames
+
+| Setting | Default | |
+|---|---|---|
+| Max Runtime | 120 seconds | Remaining downloads of a page are skipped after this |
+| Concurrency | 25 | Parallel downloads |
+| Max Assets | 50,000 | Files per page |
+| Max ZIP Size | 2,000 MB | Applies to a whole crawl |
+| Interactive mode | Off | Keeps scripts. Has no effect while redacting |
+| Skip videos | Off | Saves a still image instead |
+| Redact sensitive text | Off | See below |
+| Blocked Sites | None | Addresses crawls must not open, one regular expression per line |
+
+**Redaction** hides emails, card numbers, long tokens, form entries and most phone numbers, including in links and in the page's own address. Names, images and plain 10-digit numbers are not hidden. Check a file before you share it.
 
 ## Permissions
-- The extension requests `tabs` permission for crawl navigation
-- `host_permissions: <all_urls>` enables cross-origin asset fetching
-- Core actions (injecting on the active tab, downloads, storage) work with standard permissions
 
-## Compatibility
+Everything happens on your computer; see the [privacy policy](PRIVACY_POLICY.md).
 
-Works on all major desktop browsers with modern extension API support (Manifest V3).
+| Permission | Why |
+|---|---|
+| `activeTab`, `scripting` | Read the page you capture |
+| `<all_urls>` | Download images, fonts and styles from the servers a page uses, and read its iframes |
+| `tabs` | Open pages during a crawl |
+| `downloads` | Save the file |
+| `offscreen` | Build the file, which Chrome does not allow in a service worker |
+| `storage`, `unlimitedStorage` | Keep settings, and captured pages until they are saved |
 
-## How captures work
-
-SnapSite saves the page as rendered, on a copy, and leaves the live page unchanged apart from scrolling through it to load lazy content. Scripts are removed, every asset is stored once under a hash of its content, and a Content Security Policy in the saved file blocks network requests. **Interactive mode** in Settings keeps the page's scripts instead; menus and tabs may then work, but some sites break.
-
-## Testing
+## Development
 
 ```
 npm install
-npm test             # feature fixture, run against the real extension in Chrome
-npm run benchmark    # ten live sites: similarity, offline requests, broken images
+npm test                   # runs the real extension in Chrome
+npm run benchmark          # ten live sites: similarity, offline requests, broken images
+npm run benchmark:crawl    # crawl speed and broken links on a generated site
 ```
 
+Set `PUPPETEER_EXECUTABLE_PATH` to test with a Chromium you already have.
+
 Benchmark similarity is SSIM between the live page and the saved page opened offline, first screen only. Sites change, so compare builds with runs made at the same time (`EXTENSION_DIR` selects the build).
-
-## Notes
-- Third-party iframes show placeholders with links to original content
-- YouTube/Vimeo embeds show video thumbnails with links
-- Tracking/analytics scripts are automatically skipped (won't cause errors)
-- The popup shows live progress during capture
-- For crawls, progress shows "X/Y pages" with real-time updates
-
