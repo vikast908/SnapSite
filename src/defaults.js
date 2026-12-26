@@ -6,13 +6,10 @@ export const defaults = {
   concurrency: 25,
   requestTimeoutMs: 30_000,
   maxScrollIterations: 50,
-  embedThresholdKB: 500,
 
   redact: false,
   interactive: false,
   skipVideo: false,
-
-  captureScrollAnimations: true,
 
   denylist: [],
 };
