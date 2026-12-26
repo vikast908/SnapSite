@@ -3,17 +3,30 @@ const TRACKING = /^(utm_\w+|fbclid|gclid|msclkid|mc_[ce]id|_ga)$/;
 const FILES = /\.(pdf|zip|gz|tgz|rar|7z|dmg|exe|msi|apk|iso|jpe?g|png|gif|webp|avif|svg|ico|mp[34]|m4[av]|webm|mov|wav|ogg|css|js|json|xml|rss|atom|txt|csv|docx?|xlsx?|pptx?)$/i;
 // Following these on a signed-in site would end the session.
 const SIGN_OUT = /(log|sign)[-_]?(out|off)\b/i;
+// Links that change something when opened. Crawls use the visitor's session, so these could act on their account.
+const VERBS = 'delete|remove|destroy|unsubscribe|deactivate|revoke|add-to-cart';
+const ACTION_PATH = new RegExp(`/(?:(?:${VERBS})(?:\\.\\w+)?(?:/|$)|(?:cart|basket)/add(?:/|$))`, 'i');
+const ACTION_QUERY = new RegExp(`[?&](?:(?:action|do|op|cmd)=(?:${VERBS})\\b|add-to-cart=|_wpnonce=)`, 'i');
 
-export function normalizeUrl(url) {
+/** The address to open: without its fragment and tracking parameters. */
+export function cleanUrl(url) {
   try {
     const parsed = new URL(url);
     parsed.hash = '';
     for (const name of [...parsed.searchParams.keys()]) if (TRACKING.test(name)) parsed.searchParams.delete(name);
-    if (parsed.pathname !== '/') parsed.pathname = parsed.pathname.replace(/\/+$/, '');
     return parsed.href;
   } catch {
     return null;
   }
+}
+
+/** Identifies a page: like cleanUrl, but /docs and /docs/ are the same page. */
+export function normalizeUrl(url) {
+  const cleaned = cleanUrl(url);
+  if (!cleaned) return null;
+  const parsed = new URL(cleaned);
+  if (parsed.pathname !== '/') parsed.pathname = parsed.pathname.replace(/\/+$/, '');
+  return parsed.href;
 }
 
 const siteOf = (url) => new URL(url).host.replace(/^www\./, '');
@@ -39,6 +52,8 @@ export function createRules({ startUrl, include, exclude, denylist, robots }) {
   const included = globs(include);
   const excluded = globs(exclude);
   const blocked = regexes(denylist);
+  // "/search" covers /search?q=x, and a pattern can also name the query.
+  const matches = (patterns, { pathname, search }) => patterns.some((r) => r.test(pathname) || r.test(pathname + search));
   return function allows(url) {
     const parsed = new URL(url);
     const path = parsed.pathname + parsed.search;
@@ -46,8 +61,10 @@ export function createRules({ startUrl, include, exclude, denylist, robots }) {
       && siteOf(url) === site
       && !FILES.test(parsed.pathname)
       && !SIGN_OUT.test(path)
-      && (!included.length || url === start || included.some((r) => r.test(path)))
-      && !excluded.some((r) => r.test(path))
+      && !ACTION_PATH.test(parsed.pathname)
+      && !ACTION_QUERY.test(parsed.search)
+      && (!included.length || normalizeUrl(url) === start || matches(included, parsed))
+      && !matches(excluded, parsed)
       && !blocked.some((r) => r.test(url))
       && (!robots || robots.allows(path));
   };

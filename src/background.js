@@ -1,7 +1,7 @@
 import { defaults } from './defaults.js';
 import { capturePage } from './capture/page.js';
-import { openCrawl, isRunning, pauseCrawl, progress, recover, resumeCrawl, startCrawl } from './crawl/crawler.js';
-import { clearQueue, crawlPages, updateCrawl } from './crawl/store.js';
+import { openCrawl, isRunning, pauseCrawl, progress, recover, removeCrawl, resumeCrawl, startCrawl } from './crawl/crawler.js';
+import { updateCrawl } from './crawl/store.js';
 import { deletePages, savePage } from './lib/db.js';
 import { downloadPage } from './lib/download.js';
 
@@ -15,6 +15,9 @@ async function getConfig() {
   return { ...defaults, ...snapsiteOptions };
 }
 
+// Chrome stops an idle service worker after 30 seconds; calling an API resets that timer.
+const keepAwake = () => setInterval(() => api.runtime.getPlatformInfo(), 20_000);
+
 // Fails when the popup is closed, which is fine.
 const notify = (message) => api.runtime.sendMessage(message).catch(() => {});
 
@@ -22,8 +25,7 @@ async function captureTab(tabId, { exportMode = 'zip' } = {}) {
   if (captures.has(tabId)) throw new Error('This page is already being captured.');
   const state = { startedAt: Date.now() };
   captures.set(tabId, state);
-  // Chrome stops an idle service worker after 30 seconds; calling an API resets that timer.
-  const keepAlive = setInterval(() => api.runtime.getPlatformInfo(), 20_000);
+  const keepAlive = keepAwake();
   const report = (update) => {
     Object.assign(state, update);
     notify({ type: 'CAPTURE_STATUS', tabId, ...state });
@@ -33,6 +35,7 @@ async function captureTab(tabId, { exportMode = 'zip' } = {}) {
     if (captures.get(tabId) !== state) return;
     const id = await savePage(captured);
     try {
+      if (captures.get(tabId) !== state) return;
       report({ phase: 'saving', status: 'Saving the file' });
       await downloadPage(id, exportMode);
     } finally {
@@ -49,20 +52,35 @@ async function captureTab(tabId, { exportMode = 'zip' } = {}) {
 
 const reportCrawl = (crawl) => notify({ type: 'CRAWL_PROGRESS', crawl });
 
+const exporting = new Set();
+
+function requireIdle(id) {
+  if (isRunning(id)) throw new Error('Pause the crawl first.');
+  if (exporting.has(id)) throw new Error('This crawl is already being saved.');
+}
+
 async function finishCrawl(id) {
-  await updateCrawl(id, { status: 'exporting' });
-  reportCrawl(await progress(id));
+  requireIdle(id);
+  exporting.add(id);
+  const keepAlive = keepAwake();
   try {
-    await downloadPage(id, 'crawl');
-  } catch (error) {
-    await updateCrawl(id, { status: 'done' });
+    const { status } = await progress(id);
+    await updateCrawl(id, { status: 'exporting', statusBeforeExport: status });
     reportCrawl(await progress(id));
-    throw error;
+    try {
+      await downloadPage(id, 'crawl');
+    } catch (error) {
+      // A paused crawl can still be resumed.
+      await updateCrawl(id, { status });
+      reportCrawl(await progress(id));
+      throw error;
+    }
+    await removeCrawl(id);
+    notify({ type: 'CRAWL_COMPLETE' });
+  } finally {
+    clearInterval(keepAlive);
+    exporting.delete(id);
   }
-  await deletePages(await crawlPages(id));
-  await clearQueue(id);
-  await updateCrawl(id, { status: 'exported' });
-  notify({ type: 'CRAWL_COMPLETE' });
 }
 
 async function runCrawl(running) {
@@ -95,10 +113,9 @@ const handlers = {
   FINISH_CRAWL({ id }) {
     return finishCrawl(id);
   },
-  async DISCARD_CRAWL({ id }) {
-    await deletePages(await crawlPages(id));
-    await clearQueue(id);
-    await updateCrawl(id, { status: 'discarded' });
+  DISCARD_CRAWL({ id }) {
+    requireIdle(id);
+    return removeCrawl(id);
   },
   async GET_STATE({ tabId }) {
     return { capture: captures.get(tabId) ?? null, crawl: await openCrawl() };

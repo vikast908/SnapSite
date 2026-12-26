@@ -39,17 +39,26 @@ export async function transaction(stores, mode, work) {
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
   });
-  const value = await work(...[].concat(stores).map((name) => tx.objectStore(name)));
+  let value;
+  try {
+    value = await work(...[].concat(stores).map((name) => tx.objectStore(name)));
+  } catch (error) {
+    // Otherwise the changes made before the error would be kept.
+    finished.catch(() => {});
+    try { tx.abort(); } catch { /* already aborted */ }
+    throw error;
+  }
   await finished;
   return value;
 }
 
-export function savePage({ page, assets }) {
-  return transaction(['pages', 'assets'], 'readwrite', (pages, files) => {
-    for (const [name, blob] of assets) files.put({ name, blob });
-    return result(pages.add(page));
-  });
+/** Adds a captured page inside an open transaction. Resolves with its id. */
+export function putPage(pages, files, { page, assets }) {
+  for (const [name, blob] of assets) files.put({ name, blob });
+  return result(pages.add(page));
 }
+
+export const savePage = (captured) => transaction(['pages', 'assets'], 'readwrite', (pages, files) => putPage(pages, files, captured));
 
 export const getPage = (id) => transaction('pages', 'readonly', (pages) => result(pages.get(id)));
 

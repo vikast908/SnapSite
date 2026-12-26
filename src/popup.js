@@ -144,7 +144,7 @@ api.runtime.onMessage.addListener((message) => {
   if (message.type === 'CAPTURE_STATUS') showCapture(message);
   if (message.type === 'CAPTURE_COMPLETE') { showReady('Page saved'); setProgress(100); }
   if (message.type === 'CAPTURE_ERROR') {
-    if (crawl?.status === 'done') $('status').textContent = message.error;
+    if (/^(done|paused)$/.test(crawl?.status)) $('status').textContent = message.error;
     else { showReady(message.error); setProgress(0); }
   }
 });
