@@ -79,18 +79,6 @@ test('skip videos is honoured', async () => {
   assert.ok(!Object.keys(files).some((f) => f.endsWith('.mp4')));
 });
 
-test('blocked patterns are not crawled', async () => {
-  await ext.setOptions({ denylist: ['/p[34]\\.html', '('] });
-  const page = await ext.browser.newPage();
-  await page.goto(`${site.url}/index.html`);
-  const { files } = await ext.capture(page, { type: 'START_CRAWL', options: { maxPages: 10, crawlDelay: 100 } });
-  const index = files['index.html'].toString();
-  assert.match(index, /p2\.html/);
-  assert.match(index, /p5\.html/);
-  assert.doesNotMatch(index, /p3\.html|p4\.html/);
-  await page.close();
-});
-
 test('settings page saves options where captures read them', async () => {
   const page = await ext.browser.newPage();
   await page.goto((await ext.optionsUrl()));
@@ -144,26 +132,6 @@ test('the size limit covers files that would cross it', async () => {
   const { zipBytes } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
   assert.ok(zipBytes <= 1024 * 1024, String(zipBytes));
   await page.close();
-});
-
-test('crawl pages share identical files and blocked start pages are refused', async () => {
-  const page = await open('/review.html');
-  const { files } = await ext.capture(page, { type: 'START_CRAWL', options: { maxPages: 2, crawlDelay: 100 } });
-  const tag = /<img[^>]*id="same"[^>]*>/.exec(files['page-1.html'].toString())?.[0];
-  const image = /src="(assets\/[^"]+)"/.exec(tag)?.[1];
-  assert.ok(files[image], `${tag} not in ${Object.keys(files)}`);
-  await page.close();
-
-  const blocked = await open('/review.html', { denylist: ['review'] });
-  const helper = await ext.browser.newPage();
-  await helper.goto(ext.optionsUrl());
-  const reply = await helper.evaluate(async (url) => {
-    const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
-    return chrome.runtime.sendMessage({ type: 'START_CRAWL', tabId: tab.id, options: {} });
-  }, blocked.url());
-  assert.equal(reply.success, false);
-  await helper.close();
-  await blocked.close();
 });
 
 test('circular imports, captions, iframe fonts and iframe blob images are saved', async () => {

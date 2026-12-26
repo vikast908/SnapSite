@@ -30,6 +30,7 @@
 
   // Scrolls through the page so lazy content loads, then restores the position.
   async function prepare({ maxScrollIterations = 50 } = {}) {
+    if (document.hidden) return prepareHidden();
     const start = [scrollX, scrollY];
     for (let i = 0, y = 0; i < maxScrollIterations; i++) {
       y += innerHeight;
@@ -43,6 +44,13 @@
     while (pending() && Date.now() < deadline) await pause(100);
     await Promise.race([document.fonts.ready, pause(1000)]);
     await pause(200);
+  }
+
+  // Background tabs are never drawn, so scrolling loads nothing and timers run once a second.
+  // Reading a size makes the browser compute layout, which requests fonts and CSS images.
+  async function prepareHidden() {
+    void document.body?.offsetHeight;
+    await Promise.race([document.fonts.ready, pause(3000)]);
   }
 
   // Tells each child frame which <iframe> element holds it.
@@ -75,21 +83,26 @@
   async function readCanvases() {
     const images = new Map();
     const canvases = allCanvases();
-    if (!canvases.length) return images;
-    await Promise.race([new Promise((resolve) => {
-      requestAnimationFrame(() => setTimeout(() => requestAnimationFrame(() => {
-        for (const canvas of canvases) {
-          try {
-            const copy = document.createElement('canvas');
-            copy.width = canvas.width;
-            copy.height = canvas.height;
-            copy.getContext('2d').drawImage(canvas, 0, 0);
-            images.set(canvas, copy.toDataURL());
-          } catch { /* drawn from another origin's images */ }
-        }
-        resolve();
-      })));
-    }), pause(1000)]);
+    const read = () => {
+      for (const canvas of canvases) {
+        try {
+          const copy = document.createElement('canvas');
+          copy.width = canvas.width;
+          copy.height = canvas.height;
+          copy.getContext('2d').drawImage(canvas, 0, 0);
+          images.set(canvas, copy.toDataURL());
+        } catch { /* drawn from another origin's images */ }
+      }
+    };
+    if (document.hidden) read();
+    else if (canvases.length) {
+      await Promise.race([
+        new Promise((resolve) => {
+          requestAnimationFrame(() => setTimeout(() => requestAnimationFrame(() => resolve(read()))));
+        }),
+        pause(1000),
+      ]);
+    }
     return images;
   }
 
@@ -178,10 +191,13 @@
     }
 
     function copyImage(element, copy) {
+      const pending = !element.complete || !element.naturalWidth;
+      const lazy = pending && ['data-src', 'data-lazy-src', 'data-original'].map((name) => element.getAttribute(name)).find(Boolean);
+      const lazySet = pending && element.getAttribute('data-srcset');
       const srcset = element.getAttribute('srcset') || '';
       const inPicture = element.parentElement?.localName === 'picture';
       ['srcset', 'sizes', 'loading'].forEach((name) => copy.removeAttribute(name));
-      const url = element.currentSrc || element.getAttribute('src');
+      const url = lazy || (lazySet && parseSrcset(lazySet)[0]?.url) || element.currentSrc || element.getAttribute('src') || parseSrcset(srcset)[0]?.url;
       if (!url) return;
       let density = 1;
       if (srcset || inPicture) {
@@ -437,6 +453,7 @@
     const entries = performance.getEntriesByType('resource');
     return {
       token: frameToken,
+      status: performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0,
       url: location.href,
       title: clean(document.title),
       text: clean(document.body?.innerText ?? '').slice(0, 2_000_000),

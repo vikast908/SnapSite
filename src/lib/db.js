@@ -1,16 +1,22 @@
 // IndexedDB storage shared by the background worker and extension pages.
 const NAME = 'snapsite';
-const VERSION = 1;
+const VERSION = 2;
 let opening;
 
 function open() {
   opening ??= new Promise((resolve, reject) => {
     const request = indexedDB.open(NAME, VERSION);
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = ({ oldVersion }) => {
       const db = request.result;
-      const pages = db.createObjectStore('pages', { keyPath: 'id', autoIncrement: true });
-      pages.createIndex('assets', 'assets', { multiEntry: true });
-      db.createObjectStore('assets', { keyPath: 'name' });
+      if (oldVersion < 1) {
+        db.createObjectStore('pages', { keyPath: 'id', autoIncrement: true }).createIndex('assets', 'assets', { multiEntry: true });
+        db.createObjectStore('assets', { keyPath: 'name' });
+      }
+      if (oldVersion < 2) {
+        request.transaction.objectStore('pages').createIndex('crawlId', 'crawlId');
+        db.createObjectStore('crawls', { keyPath: 'id', autoIncrement: true });
+        db.createObjectStore('queue', { keyPath: ['crawlId', 'url'] }).createIndex('next', ['crawlId', 'state', 'order']);
+      }
     };
     request.onsuccess = () => {
       request.result.onversionchange = () => { request.result.close(); opening = null; };
@@ -33,17 +39,26 @@ export async function transaction(stores, mode, work) {
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
   });
-  const value = await work(...[].concat(stores).map((name) => tx.objectStore(name)));
+  let value;
+  try {
+    value = await work(...[].concat(stores).map((name) => tx.objectStore(name)));
+  } catch (error) {
+    // Otherwise the changes made before the error would be kept.
+    finished.catch(() => {});
+    try { tx.abort(); } catch { /* already aborted */ }
+    throw error;
+  }
   await finished;
   return value;
 }
 
-export function savePage({ page, assets }) {
-  return transaction(['pages', 'assets'], 'readwrite', (pages, files) => {
-    for (const [name, blob] of assets) files.put({ name, blob });
-    return result(pages.add(page));
-  });
+/** Adds a captured page inside an open transaction. Resolves with its id. */
+export function putPage(pages, files, { page, assets }) {
+  for (const [name, blob] of assets) files.put({ name, blob });
+  return result(pages.add(page));
 }
+
+export const savePage = (captured) => transaction(['pages', 'assets'], 'readwrite', (pages, files) => putPage(pages, files, captured));
 
 export const getPage = (id) => transaction('pages', 'readonly', (pages) => result(pages.get(id)));
 
