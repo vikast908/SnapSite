@@ -61,7 +61,9 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
   const loaded = frames.every((frame) => frame.loaded) ? new Set(frames.flatMap((frame) => frame.loaded)) : null;
   const limit = limiter(config.concurrency);
   const deadline = Date.now() + config.maxMillis;
+  const maxBytes = config.maxZipMB * 1024 * 1024;
   let bytes = 0;
+  let downloaded = frames.reduce((sum, frame) => sum + frame.html.length, 0);
   let done = 0;
   let failed = 0;
 
@@ -96,8 +98,10 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
       const overLimit = downloads.size >= config.maxAssets;
       downloads.set(url, limit(async () => {
         let blob = null;
-        if (!overLimit && Date.now() < deadline && bytes < config.maxZipMB * 1024 * 1024) {
+        if (!overLimit && Date.now() < deadline && downloaded < maxBytes) {
           blob = await request(url).catch(() => null);
+          if (blob && downloaded + blob.size > maxBytes) blob = null;
+          downloaded += blob?.size ?? 0;
         }
         if (!blob?.size) failed++;
         onProgress({ done: ++done, total: downloads.size });
