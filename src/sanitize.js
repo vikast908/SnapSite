@@ -6,7 +6,7 @@
   const CARD = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g;
   const TOKEN = /\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}\b/g;
   const SECRET_META = /csrf|xsrf|token|nonce/i;
-  const TEXT_ATTRIBUTES = ['title', 'alt', 'placeholder', 'aria-label', 'content', 'value', 'data-gi-content'];
+  const TEXT_ATTRIBUTES = ['title', 'alt', 'placeholder', 'aria-label', 'content', 'value'];
 
   function passesLuhn(digits) {
     let sum = 0;
@@ -54,6 +54,8 @@
   }
 
   function redact(root) {
+    root.querySelectorAll('[contenteditable]:not([contenteditable="false" i])').forEach((el) => { el.textContent = ''; });
+    root.querySelectorAll('[data-gi-content]').forEach((el) => el.removeAttribute('data-gi-content'));
     root.querySelectorAll('input, textarea').forEach((el) => {
       if (el.matches('[type="submit" i], [type="button" i], [type="reset" i]')) return;
       el.removeAttribute('value');
