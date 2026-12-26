@@ -2,7 +2,9 @@
 
 **Save web pages offline.** SnapSite is a browser extension that saves a page, or a whole site, as files that open without a connection.
 
-![SnapSite Screenshot](branding/screenshot-1-capture.jpg)
+![The SnapSite popup over a map of a web page, with the words: Save the page you are reading](branding/screenshot-1-capture.jpg)
+
+[Website](https://snapsitee.vercel.app) | [Chrome Web Store](https://chromewebstore.google.com/detail/snapsite/ibbcjimdiaebhhjefonapllmnkdjogph) | [Privacy policy](PRIVACY_POLICY.md)
 
 ## Install
 
@@ -15,9 +17,10 @@ SnapSite works in Chrome, Edge and other Chromium browsers. Firefox and Safari a
 
 ## Save a page
 
-1. Open the page, click the SnapSite icon and choose **Single Page**
-2. Choose a ZIP, or a single HTML file with everything inside it
-3. Click **Capture page**
+1. Open the page and click the SnapSite icon
+2. Choose **ZIP folder**, or **One HTML file** with everything inside it
+3. Turn on **Redact sensitive text** if you plan to share the file
+4. Click **Save page**, and stay on the tab until the page is copied
 
 For a ZIP, extract it and open `index.html`:
 
@@ -29,9 +32,11 @@ For a ZIP, extract it and open `index.html`:
 
 ## Save a site
 
-1. Open any page on the site, click the SnapSite icon and choose **Crawl Site**
-2. Set the maximum number of pages (up to 1,000) and, if you like, paths to include or skip
-3. Click **Start crawl**
+![Six saved pages drawn as islands joined by ferry routes, beside the popup during a crawl](branding/screenshot-3-crawl.jpg)
+
+1. Open any page on the site, click the SnapSite icon and choose **Whole site**
+2. Set the maximum number of pages (up to 1,000). **Choose which pages** has paths to include or skip
+3. Click **Save site**
 
 Pages open in up to three muted background tabs; your current tab is not touched. You can pause and resume at any time, or save the pages captured so far. If the browser restarts, the popup offers to resume.
 
@@ -78,16 +83,19 @@ Scripts are removed by default, and a Content Security Policy in the saved file 
 
 ## Settings
 
+Changes are saved as you make them.
+
 | Setting | Default | |
 |---|---|---|
-| Max Runtime | 120 seconds | Remaining downloads of a page are skipped after this |
-| Concurrency | 25 | Parallel downloads |
-| Max Assets | 50,000 | Files per page |
-| Max ZIP Size | 2,000 MB | Applies to a whole crawl |
-| Interactive mode | Off | Keeps scripts. Has no effect while redacting |
+| Redact sensitive text | Off | See below. Also in the popup |
+| Interactive mode | Off | Keeps scripts. Not available while redacting |
 | Skip videos | Off | Saves a still image instead |
-| Redact sensitive text | Off | See below |
-| Blocked Sites | None | Addresses crawls must not open, one regular expression per line |
+| Never open these addresses | None | Pages crawls leave out, one regular expression per line |
+| Time per page | 120 seconds | Files still waiting after this are left out |
+| Total size | 2,000 MB | For one page, or for a whole crawl |
+| Files per page | 50,000 | |
+| Downloads at once | 25 | |
+| Appearance | System | Light, dark, or the same as your computer |
 
 **Redaction** hides emails, card numbers, long tokens, form entries and most phone numbers, including in links and in the page's own address. Names, images and plain 10-digit numbers are not hidden. Check a file before you share it.
 
@@ -116,3 +124,7 @@ npm run benchmark:crawl    # crawl speed and broken links on a generated site
 Set `PUPPETEER_EXECUTABLE_PATH` to test with a Chromium you already have.
 
 Benchmark similarity is SSIM between the live page and the saved page opened offline, first screen only. Sites change, so compare builds with runs made at the same time (`EXTENSION_DIR` selects the build).
+
+## License
+
+[MIT](LICENSE). The bundled Overpass font is under the [SIL Open Font License](src/fonts/OFL.txt).

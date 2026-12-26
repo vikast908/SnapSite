@@ -42,7 +42,7 @@ A saved file contains what the page showed you, which can include personal infor
 | `activeTab`, `scripting` | Read the page you choose to capture |
 | Access to all sites | Download the files a page uses from the servers that host them, read its embedded frames, and open pages during a crawl |
 | `tabs` | Open and close background tabs during a crawl, and read their addresses |
-| `downloads` | Save the finished file to your computer |
+| `downloads` | Save the finished file to your computer, and open your downloads folder when you ask |
 | `offscreen` | Build the finished file, which Chrome does not allow in the extension's background worker |
 | `storage` | Keep your settings, and whether a crawl is running |
 | `unlimitedStorage` | Hold large captures in the browser until they are saved |
