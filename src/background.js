@@ -1,6 +1,9 @@
 // SnapSite 2.0 Background Script with Multi-Page Crawling Support
 // Cross-browser compatibility: Use browser.* if available (Firefox), otherwise use chrome.*
 import { defaults } from './defaults.js';
+import { capturePage } from './capture/page.js';
+import { deletePages, savePage } from './lib/db.js';
+import { downloadPage } from './lib/download.js';
 
 const browserAPI = typeof browser !== 'undefined' ? browser : chrome;
 console.log('[SnapSite BG] Background script loaded (v2.0)');
@@ -81,6 +84,7 @@ function resetCrawlState() {
 // ==================== MESSAGE HANDLING ====================
 
 browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.target === 'offscreen') return undefined;
   console.log('[SnapSite BG] Received message:', message.type);
 
   switch (message.type) {
@@ -201,74 +205,40 @@ function handleGetCaptureState(tabId, sendResponse) {
 // ==================== SINGLE PAGE CAPTURE ====================
 
 async function handleStartCapture(tabId, sendResponse) {
-  console.log('[SnapSite BG] Starting single-page capture for tab:', tabId);
-
-  // Check if this tab is already capturing
   if (capturingTabs.has(tabId)) {
-    console.warn('[SnapSite BG] Capture already in progress for tab:', tabId);
     sendResponse({ success: false, error: 'Capture already in progress for this tab' });
     return;
   }
-
-  // Mark this tab as capturing
   capturingTabs.add(tabId);
+  sendResponse({ success: true });
 
-  // Set a timeout to automatically clear this tab after 5 minutes
-  setTimeout(() => {
-    if (capturingTabs.has(tabId)) {
-      console.warn('[SnapSite BG] Capture timeout for tab:', tabId, '- clearing...');
-      capturingTabs.delete(tabId);
-    }
-  }, 5 * 60 * 1000);
+  // Chrome stops an idle service worker after 30 seconds; calling an API resets that timer.
+  const keepAlive = setInterval(() => browserAPI.runtime.getPlatformInfo(), 20_000);
+  const notify = (message) => browserAPI.runtime.sendMessage(message).catch(() => {});
+  const report = ({ phase, status, done, total }) => {
+    recordStatus(tabId, { phase, status, done, total });
+    notify({ type: 'CAPTURE_STATUS', phase, status, progress: { done, total } });
+  };
 
   try {
     const config = await getEffectiveConfig();
     const exportMode = capturingOptions.get(tabId)?.exportMode || 'zip';
     capturingOptions.delete(tabId);
-
-    // First, inject JSZip
-    await browserAPI.scripting.executeScript({
-      target: { tabId: tabId },
-      files: ['src/vendor/jszip.min.js']
-    });
-    console.log('[SnapSite BG] JSZip injected successfully');
-
-    // Small delay to ensure JSZip is fully loaded
-    await new Promise(resolve => setTimeout(resolve, 100));
-
-    // Inject browser polyfill for cross-browser compatibility
-    await browserAPI.scripting.executeScript({
-      target: { tabId: tabId },
-      files: ['src/sanitize.js']
-    });
-
-    // Publish config + export mode to the page before content.js loads
-    await browserAPI.scripting.executeScript({
-      target: { tabId: tabId },
-      func: (cfg, mode) => {
-        window.__SNAPSITE_CONFIG__ = cfg;
-        window.__SNAPSITE_EXPORT_MODE__ = mode;
-      },
-      args: [config, exportMode]
-    });
-
-    // Then inject content script
-    await browserAPI.scripting.executeScript({
-      target: { tabId: tabId },
-      files: ['src/content.js']
-    });
-
-    console.log('[SnapSite BG] Content scripts injected successfully');
-    sendResponse({ success: true });
+    const id = await savePage(await capturePage(tabId, config, report));
+    try {
+      report({ phase: 'saving', status: 'Saving the file' });
+      await downloadPage(id, exportMode);
+    } finally {
+      await deletePages([id]);
+    }
+    notify({ type: 'CAPTURE_COMPLETE' });
   } catch (error) {
-    console.error('[SnapSite BG] Failed to inject scripts:', error);
+    console.error('[SnapSite BG] Capture failed:', error);
+    notify({ type: 'CAPTURE_ERROR', error: error.message });
+  } finally {
+    clearInterval(keepAlive);
     capturingTabs.delete(tabId);
-    sendResponse({ success: false, error: error.message });
-
-    browserAPI.runtime.sendMessage({
-      type: 'CAPTURE_ERROR',
-      error: error.message
-    }).catch(() => {});
+    clearStatus(tabId);
   }
 }
 

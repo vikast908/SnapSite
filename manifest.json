@@ -8,6 +8,7 @@
     "activeTab",
     "scripting",
     "downloads",
+    "offscreen",
     "storage",
     "unlimitedStorage",
     "tabs"
@@ -39,11 +40,6 @@
     "48": "assets/icons/48.png",
     "128": "assets/icons/128.png"
   },
-
-  "web_accessible_resources": [{
-    "resources": ["src/*.js", "lib/*.js", "assets/*"],
-    "matches": ["<all_urls>"]
-  }],
 
   "browser_specific_settings": {
     "gecko": {

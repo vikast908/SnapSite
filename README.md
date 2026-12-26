@@ -286,6 +286,10 @@ SnapSite detects and notes the presence of:
 
 Works on all major desktop browsers with modern extension API support (Manifest V3).
 
+## How captures work
+
+SnapSite saves the page as rendered, on a copy, and leaves the live page unchanged apart from scrolling through it to load lazy content. Scripts are removed, every asset is stored once under a hash of its content, and a Content Security Policy in the saved file blocks network requests. **Interactive mode** in Settings keeps the page's scripts instead; menus and tabs may then work, but some sites break.
+
 ## Testing
 
 ```

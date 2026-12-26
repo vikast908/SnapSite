@@ -1,0 +1,210 @@
+// Turns frame snapshots into one page record plus content-addressed assets.
+import { rewriteCss } from './css.js';
+
+const EXTENSIONS = {
+  'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
+  'image/avif': 'avif', 'image/svg+xml': 'svg', 'image/x-icon': 'ico', 'image/vnd.microsoft.icon': 'ico',
+  'image/bmp': 'bmp', 'image/jxl': 'jxl', 'font/woff2': 'woff2', 'font/woff': 'woff', 'font/ttf': 'ttf',
+  'font/otf': 'otf', 'application/font-woff2': 'woff2', 'application/font-woff': 'woff', 'text/css': 'css',
+  'text/javascript': 'js', 'application/javascript': 'js', 'application/x-javascript': 'js',
+  'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg',
+  'audio/wav': 'wav', 'audio/mp4': 'm4a', 'application/pdf': 'pdf',
+};
+const MISSING = 'data:,';
+const REF = /snapsite-ref-(\d+)-end/g;
+const FRAME = /snapsite-frame-([a-z0-9]+)-end/g;
+
+const escapeAttribute = (text) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+
+function extensionFor(blob, url) {
+  const known = EXTENSIONS[blob.type.split(';')[0].trim().toLowerCase()];
+  if (known) return known;
+  const fromUrl = url.startsWith('http') && /\.([a-z0-9]{2,5})$/i.exec(new URL(url).pathname);
+  return fromUrl ? fromUrl[1].toLowerCase() : 'bin';
+}
+
+export async function hashBlob(blob) {
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return [...new Uint8Array(digest).slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function limiter(max) {
+  let active = 0;
+  const waiting = [];
+  return async (task) => {
+    if (active >= max) await new Promise((resolve) => waiting.push(resolve));
+    active++;
+    try {
+      return await task();
+    } finally {
+      active--;
+      waiting.shift()?.();
+    }
+  };
+}
+
+/**
+ * @param frames results of __snapsite.snapshot(), top frame first
+ * @param config merged settings
+ * @param fetchFromPage (url) => data URL or null, used when the direct fetch fails
+ * @param onProgress ({ done, total }) => void
+ */
+export async function assemble(frames, config, fetchFromPage, onProgress = () => {}) {
+  const [top] = frames;
+  const assets = new Map();
+  const downloads = new Map();
+  const styles = new Map();
+  const declaredFonts = new Set();
+  const limit = limiter(config.concurrency);
+  const deadline = Date.now() + config.maxMillis;
+  let bytes = 0;
+  let done = 0;
+  let failed = 0;
+
+  async function store(blob, url) {
+    const name = `${await hashBlob(blob)}.${extensionFor(blob, url)}`;
+    if (!assets.has(name)) {
+      assets.set(name, blob);
+      bytes += blob.size;
+    }
+    return name;
+  }
+
+  async function request(url) {
+    if (url.startsWith('data:')) return (await fetch(url)).blob();
+    if (!url.startsWith('blob:')) {
+      try {
+        const sameOrigin = new URL(url).origin === new URL(top.url).origin;
+        const response = await fetch(url, {
+          credentials: sameOrigin ? 'include' : 'omit',
+          signal: AbortSignal.timeout(config.requestTimeoutMs),
+        });
+        if (response.ok) return await response.blob();
+        if (response.status === 404 || response.status === 410) return null;
+      } catch { /* the page may still be able to read it */ }
+    }
+    const dataUrl = await fetchFromPage(url);
+    return dataUrl ? (await fetch(dataUrl)).blob() : null;
+  }
+
+  function download(url) {
+    if (!downloads.has(url)) {
+      const overLimit = downloads.size >= config.maxAssets;
+      downloads.set(url, limit(async () => {
+        let blob = null;
+        if (!overLimit && Date.now() < deadline && bytes < config.maxZipMB * 1024 * 1024) {
+          blob = await request(url).catch(() => null);
+        }
+        if (!blob?.size) failed++;
+        onProgress({ done: ++done, total: downloads.size });
+        return blob?.size ? blob : null;
+      }));
+    }
+    return downloads.get(url);
+  }
+
+  async function asset(url, kind) {
+    const blob = await download(url);
+    if (!blob) return null;
+    if (kind !== 'media' && kind !== 'script' && blob.type.startsWith('text/html')) return null;
+    if (kind === 'media' && blob.size > config.maxMediaMB * 1024 * 1024) return null;
+    return store(blob, url);
+  }
+
+  // Returns the stored file name of a stylesheet, or null.
+  function stylesheet(url, loaded, chain = []) {
+    if (chain.includes(url)) return Promise.resolve(null);
+    if (!styles.has(url)) {
+      styles.set(url, (async () => {
+        const blob = await download(url);
+        if (!blob) return null;
+        const css = await processCss(await blob.text(), url, loaded, '', [...chain, url]);
+        return store(new Blob([css], { type: 'text/css' }), url);
+      })());
+    }
+    return styles.get(url);
+  }
+
+  async function processCss(css, base, loaded, prefix, chain = []) {
+    return rewriteCss(css, async ({ url, type }) => {
+      let full;
+      try {
+        full = new URL(url, base).href;
+      } catch {
+        return MISSING;
+      }
+      if (full.startsWith('data:')) return full;
+      if (!/^(https?|blob):/.test(full)) return MISSING;
+      if (type === 'import') {
+        const name = await stylesheet(full, loaded, chain);
+        return name ? prefix + name : MISSING;
+      }
+      if (type === 'font') declaredFonts.add(full);
+      // Pages declare many font files and use few of them.
+      if (type === 'font' && loaded && !loaded.has(full)) return MISSING;
+      const name = await asset(full, 'image');
+      return name ? prefix + name : MISSING;
+    });
+  }
+
+  // Fonts added with `new FontFace()` hide their URL. document.fonts lists them after the
+  // fonts from stylesheets, so they line up with downloaded fonts no stylesheet mentions.
+  async function scriptFonts(frame) {
+    const urls = (frame.loaded ?? []).filter((url) => /\.(woff2?|ttf|otf)(\?|$)/i.test(url) && !declaredFonts.has(url));
+    if (!urls.length || urls.length > frame.fonts.length) return '';
+    const names = await Promise.all(urls.map((url) => asset(url, 'image')));
+    return frame.fonts.slice(-urls.length).map((font, i) => names[i] && `@font-face{font-family:${JSON.stringify(font.family.replace(/^["']|["']$/g, ''))};`
+      + `font-weight:${font.weight};font-style:${font.style};font-stretch:${font.stretch};unicode-range:${font.unicodeRange};`
+      + `src:url("assets/${names[i]}")}`).filter(Boolean).join('').replace(/<\//g, '<\\/');
+  }
+
+  async function resolveFrame(frame) {
+    const loaded = frame.loaded && new Set(frame.loaded);
+    const values = await Promise.all(frame.refs.map(async (ref) => {
+      if (ref.kind === 'css') {
+        const css = await processCss(ref.text, ref.base, loaded, 'assets/');
+        return css.replace(/<\/(style)/gi, '<\\/$1');
+      }
+      const name = ref.kind === 'style' ? await stylesheet(ref.url, loaded) : await asset(ref.url, ref.kind);
+      return name ? `assets/${name}` : MISSING;
+    }));
+    const html = frame.html.replace(REF, (_, index) => values[index]);
+    const fonts = await scriptFonts(frame);
+    return fonts ? html.replace('</head>', () => `<style>${fonts}</style></head>`) : html;
+  }
+
+  const resolved = await Promise.all(frames.map(resolveFrame));
+  const htmlByToken = new Map(frames.map((frame, i) => [frame.token, resolved[i]]).filter(([token]) => token));
+
+  function fillFrames(html, depth = 0) {
+    return html.replace(FRAME, (_, token) => {
+      const child = htmlByToken.get(token);
+      if (!child || depth > 5) return '';
+      return escapeAttribute(`<!DOCTYPE html>${fillFrames(child, depth + 1)}`);
+    });
+  }
+
+  const scripts = config.interactive && !config.redact ? "'unsafe-inline' 'unsafe-eval' 'self' file: data: blob:" : "'none'";
+  const policy = `default-src 'self' file: data: blob: 'unsafe-inline'; script-src ${scripts}; connect-src 'none'`;
+  const capturedAt = new Date().toISOString();
+  const head = '<meta charset="utf-8">'
+    + `<meta http-equiv="Content-Security-Policy" content="${policy}">`
+    + `<meta name="snapsite-source" content="${escapeAttribute(top.url)}">`
+    + `<meta name="snapsite-date" content="${capturedAt}">`;
+  const html = top.doctype + fillFrames(resolved[0]).replace(/<head(\s[^>]*)?>/i, (tag) => tag + head);
+
+  return {
+    page: {
+      url: top.url,
+      title: top.title || top.url,
+      capturedAt,
+      html,
+      text: frames.map((frame) => frame.text).filter(Boolean).join('\n\n'),
+      links: top.links,
+      assets: [...assets.keys()],
+      size: bytes + html.length,
+      failedAssets: failed,
+    },
+    assets,
+  };
+}

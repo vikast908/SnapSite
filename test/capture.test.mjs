@@ -23,12 +23,44 @@ test('default capture keeps content but never saves tokens or passwords', async 
   for (const secret of ['CSRF-SECRET-123', 'META-SECRET-456', 'hunter2']) assert.ok(!html.includes(secret), secret);
   assert.match(html, /typed-text/);
   assert.match(html, /jane@example\.com/);
-  const photos = Object.keys(files).filter((f) => f.startsWith('assets/photo'));
+  const photos = Object.keys(files).filter((f) => f.endsWith('.png') && files[f].length > 500_000);
   assert.equal(photos.length, 2, 'images that differ only by query string stay separate');
   const offline = await ext.openOffline(files);
-  await offline.page.click('#btn');
-  assert.equal(await offline.page.$eval('#out', (e) => e.textContent), 'clicked');
+  assert.deepEqual(offline.requests, []);
+  assert.doesNotMatch(html, /<script/i);
+  const broken = await offline.page.$$eval('img', (els) => els.filter((e) => !e.naturalWidth).length);
+  assert.equal(broken, 0);
+  assert.notEqual(await offline.page.$eval('#c', (e) => getComputedStyle(e).backgroundImage), 'none');
+  const rendered = await offline.page.evaluate(() => ({
+    shadow: getComputedStyle(document.querySelector('my-card').shadowRoot.querySelector('b')).color,
+    adopted: getComputedStyle(document.querySelector('#adopted')).color,
+    background: getComputedStyle(document.querySelector('#bg')).backgroundImage,
+    frames: [...document.querySelectorAll('iframe')].map((f) => f.contentDocument.body.textContent.trim().length > 0),
+  }));
+  assert.equal(rendered.shadow, 'rgb(1, 2, 3)');
+  assert.equal(rendered.adopted, 'rgb(9, 8, 7)');
+  assert.match(rendered.background, /assets\/[0-9a-f]{32}\.png/);
+  assert.deepEqual(rendered.frames, [true, true]);
   await offline.page.close();
+});
+
+test('interactive mode keeps scripts working', async () => {
+  const { files } = await captureFixture({ interactive: true });
+  const { page, requests } = await ext.openOffline(files);
+  await page.click('#btn');
+  assert.equal(await page.$eval('#out', (e) => e.textContent), 'clicked');
+  assert.deepEqual(requests, []);
+  await page.close();
+});
+
+test('single-file export needs no other files', async () => {
+  const { html, files } = await captureFixture({}, 'singleHtml');
+  assert.deepEqual(Object.keys(files), ['index.html']);
+  assert.doesNotMatch(html, /assets\//);
+  const { page, requests } = await ext.openOffline(files);
+  assert.equal(await page.$$eval('img', (els) => els.filter((e) => !e.naturalWidth).length), 0);
+  assert.deepEqual(requests, []);
+  await page.close();
 });
 
 test('redaction hides personal data and leaves ordinary numbers alone', async () => {
@@ -40,9 +72,8 @@ test('redaction hides personal data and leaves ordinary numbers alone', async ()
   assert.doesNotMatch(html, /<script/i);
 });
 
-test('strip scripts and skip videos are honoured', async () => {
-  const { html, files } = await captureFixture({ stripScripts: true, skipVideo: true });
-  assert.doesNotMatch(html, /<script/i);
+test('skip videos is honoured', async () => {
+  const { html, files } = await captureFixture({ skipVideo: true });
   assert.doesNotMatch(html, /clip\.mp4|data:video/);
   assert.ok(!Object.keys(files).some((f) => f.endsWith('.mp4')));
 });
