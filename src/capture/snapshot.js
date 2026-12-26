@@ -237,6 +237,9 @@
     }
 
     function copyFrame(element, copy) {
+      // Scripts of a frame from another site must not reach the saved page around it.
+      const sameSite = Boolean(element.contentDocument);
+      const runsScripts = options.interactive && (!element.hasAttribute('sandbox') || element.sandbox.contains('allow-scripts'));
       ['src', 'loading', 'sandbox', 'allow'].forEach((name) => copy.removeAttribute(name));
       const token = element.__snapsiteToken;
       const rect = element.getBoundingClientRect();
@@ -246,7 +249,7 @@
       }
       copy.setAttribute('srcdoc', `snapsite-frame-${token}-end`);
       copy.setAttribute('data-snapsite-src', element.src);
-      copy.setAttribute('sandbox', `allow-same-origin allow-popups${options.interactive ? ' allow-scripts' : ''}`);
+      copy.setAttribute('sandbox', `allow-popups${sameSite || !runsScripts ? ' allow-same-origin' : ''}${runsScripts ? ' allow-scripts' : ''}`);
     }
 
     function copyFormState(element, copy) {
