@@ -24,7 +24,11 @@ const CONFIG = Object.assign({
   embedThresholdKB: 500,
   captureScrollAnimations: true,
   maxScrollIterations: 30,
-  denylist: []
+  maxZipMB: 2000,
+  redact: false,
+  stripScripts: false,
+  skipVideo: false,
+  replaceIframesWithPoster: true
 }, window.__SNAPSITE_CONFIG__ || {});
 
 (async function() {
@@ -962,21 +966,12 @@ const CONFIG = Object.assign({
 
     // Fetch via background script (has more permissions)
     async function fetchViaBackground(url) {
-      return new Promise((resolve) => {
-        browserAPI.runtime.sendMessage({ type: 'FETCH_ASSET', url }, response => {
-          if (response && response.success && response.data) {
-            // Convert base64 back to blob
-            const binary = atob(response.data);
-            const bytes = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i++) {
-              bytes[i] = binary.charCodeAt(i);
-            }
-            resolve(new Blob([bytes], { type: response.mimeType || 'application/octet-stream' }));
-          } else {
-            resolve(null);
-          }
-        });
-      });
+      const response = await browserAPI.runtime.sendMessage({ type: 'FETCH_ASSET', url });
+      if (!response?.success || !response.data) return null;
+      const binary = atob(response.data);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return new Blob([bytes], { type: response.mimeType || 'application/octet-stream' });
     }
 
     // Fetch text (CSS, JS) with a CORS-aware fallback through the background.
@@ -984,13 +979,9 @@ const CONFIG = Object.assign({
     // a content-script context; the background script has <all_urls> and can
     // retrieve them. Returns the text body or null.
     async function fetchTextWithFallback(url) {
-      // First try sheet.cssRules if this URL matches an accessible stylesheet.
-      // That's cheapest and avoids two round-trips when CORS permits access.
       try {
-        const direct = await fetch(url, { credentials: 'omit' });
-        if (direct && direct.ok) {
-          return await direct.text();
-        }
+        const direct = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(CONFIG.requestTimeoutMs) });
+        if (direct.ok) return await direct.text();
       } catch (e) { /* CORS / network error — fall through */ }
 
       // Fallback: route through background.
@@ -1033,16 +1024,15 @@ const CONFIG = Object.assign({
           }
         }
 
-        // Make filename unique by adding a hash of the full path if needed
-        // This prevents collisions when multiple files have the same name
-        if (pathname.length > filename.length) {
-          const pathHash = pathname.split('').reduce((acc, char) => {
-            return ((acc << 5) - acc) + char.charCodeAt(0);
-          }, 0) & 0x7FFFFFFF;
-          const ext = filename.includes('.') ? filename.split('.').pop() : '';
-          const base = filename.includes('.') ? filename.substring(0, filename.lastIndexOf('.')) : filename;
-          filename = `${base}-${pathHash.toString(36)}${ext ? '.' + ext : ''}`;
+        // The query string is part of the identity: /photo?id=1 and /photo?id=2
+        // are different files.
+        const identity = urlObj.origin + pathname + urlObj.search;
+        let hash = 0xcbf29ce484222325n;
+        for (const char of identity) {
+          hash = BigInt.asUintN(64, (hash ^ BigInt(char.codePointAt(0))) * 0x100000001b3n);
         }
+        const dot = filename.lastIndexOf('.');
+        filename = `${filename.slice(0, dot).slice(0, 80)}-${hash.toString(36)}${filename.slice(dot)}`;
 
         return filename;
       } catch {
@@ -2304,7 +2294,7 @@ const CONFIG = Object.assign({
         }
 
         // Check if cross-origin
-        if (iframeUrl.origin !== window.location.origin) {
+        if (CONFIG.replaceIframesWithPoster && iframeUrl.origin !== window.location.origin) {
           // Create a placeholder for cross-origin iframes (non-tracking only)
           const placeholder = document.createElement('div');
           placeholder.className = 'gi-iframe-placeholder';
@@ -2460,11 +2450,15 @@ const CONFIG = Object.assign({
 
       let lastProgressUpdate = Date.now();
       let skippedCount = 0;
+      let downloadedBytes = 0;
 
       // Helper to wrap download with overall timeout
       async function downloadWithTimeout(url, info) {
         // Skip tracking URLs immediately
-        if (shouldSkipUrl(url)) {
+        const isVideo = info?.type === 'video' || /\.(mp4|webm|mov|m4v|ogv)(\?|$)/i.test(url);
+        const outOfBudget = Date.now() - CAPTURE_START_TIME > CONFIG.maxMillis ||
+          downloadedBytes > CONFIG.maxZipMB * 1024 * 1024;
+        if (shouldSkipUrl(url) || outOfBudget || (CONFIG.skipVideo && isVideo)) {
           skippedCount++;
           return null;
         }
@@ -2499,6 +2493,7 @@ const CONFIG = Object.assign({
 
           const blob = await downloadWithTimeout(url, info);
           if (blob) {
+            downloadedBytes += blob.size;
             try {
               // Only compute hash for larger files (deduplication benefit)
               // Skip hash for small files to save CPU
@@ -3976,6 +3971,8 @@ const CONFIG = Object.assign({
         } catch (e) {}
       }
     }
+
+    finalHtml = SnapSiteSanitize.sanitizeHtml(finalHtml, CONFIG);
 
     // ==================== CRAWL MODE BRANCH (v2.0) ====================
     if (isCrawlMode) {

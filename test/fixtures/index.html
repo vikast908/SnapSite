@@ -1,0 +1,14 @@
+<!doctype html><html><head><title>Fixture</title><meta name="csrf-token" content="META-SECRET-456"><link rel="stylesheet" href="__OTHER_ORIGIN__/x.css"><style>.hid{display:none}.anim-fade{}</style></head><body>
+<h1>Fixture home</h1><img id="small" src="small.png"><img id="b1" src="/photo?id=1" width="150"><img id="b2" src="/photo?id=2" width="150">
+<div id="bg" class="bg">bg</div>
+<form><input id="t" type="text"><input id="pw" type="password"><input id="csrf" type="hidden" value="CSRF-SECRET-123"><textarea id="ta"></textarea></form>
+<my-card></my-card><div id="adopted">adopted</div><canvas id="c" width="100" height="50"></canvas>
+<iframe id="same" src="frame.html" width="200" height="60"></iframe><iframe id="cross" src="__OTHER_ORIGIN__/frame.html" width="200" height="60"></iframe>
+<button id="btn">go</button><span id="out">idle</span>
+<p id="contact">Mail jane@example.com, card 4111 1111 1111 1111, call +1 415 555 0100, released 2026-04-22, order 12345</p>
+<video id="v" src="clip.mp4"></video>
+<nav><a id="l2" href="/p2.html">p2</a> <a href="/p3.html">p3</a> <a href="/p4.html">p4</a> <a href="/p5.html">p5</a></nav>
+<script src="big.js"></script>
+<script>customElements.define('my-card',class extends HTMLElement{connectedCallback(){this.attachShadow({mode:'open'}).innerHTML='<style>b{color:rgb(1,2,3)}</style><b>SHADOW-TEXT</b>'}});
+const s=new CSSStyleSheet();s.replaceSync('#adopted{color:rgb(9,8,7)}');document.adoptedStyleSheets=[s];
+c.getContext('2d').fillRect(0,0,50,50);</script></body></html>

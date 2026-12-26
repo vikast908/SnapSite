@@ -25,3 +25,5 @@ branding/*.html
 branding/*.js
 branding/*.png
 
+node_modules/
+test/results/

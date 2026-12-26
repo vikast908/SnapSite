@@ -1,10 +1,8 @@
 # SnapSite
 
-**Save webpages offline with full source code & assets.** Snapshot any page with pixel-perfect accuracy or crawl multiple pages into offline-ready ZIP files. Captures everything: images, fonts, SVGs, videos, CSS, animations, forms, tables, and more.
+**Save webpages offline with full source code & assets.** Snapshot a page or crawl multiple pages into offline-ready ZIP files. Captures everything: images, fonts, SVGs, videos, CSS, animations, forms, tables, and more.
 
 **Works on all major browsers.**
-
-**99%+ Site Compatibility** - Landing pages, web apps, documentation, e-commerce, news sites, and complex SPAs.
 
 ![SnapSite Screenshot](branding/screenshot-1-capture.jpg)
 
@@ -85,7 +83,7 @@
 - **Early abort**: Stops retrying when resources are blocked by ad blockers
 - **Progress tracking**: Shows skipped assets count during download
 
-### Pixel-Perfect Capture
+### Asset Capture
 - **Comprehensive asset discovery**: srcset, picture elements, Open Graph images, Twitter cards
 - **All CSS properties**: mask-image, clip-path, cursor, filter, border-image, shape-outside
 - **Pseudo-element capture**: ::before and ::after content URLs
@@ -190,7 +188,7 @@ site-capture.zip
 
 ## Offline Compatibility
 
-SnapSite creates truly offline-ready captures with zero console errors:
+SnapSite embeds or bundles the assets it finds so captures open offline. Some complex sites still lose styling or request missing files; see [Testing](#testing) for how fidelity is measured.
 
 ### Automatic Filtering (v2.1)
 The following script types are automatically skipped during capture:
@@ -288,11 +286,20 @@ SnapSite detects and notes the presence of:
 
 Works on all major desktop browsers with modern extension API support (Manifest V3).
 
+## Testing
+
+```
+npm install
+npm test             # feature fixture, run against the real extension in Chrome
+npm run benchmark    # ten live sites: similarity, offline requests, broken images
+```
+
+Benchmark similarity is SSIM between the live page and the saved page opened offline, first screen only. Sites change, so compare builds with runs made at the same time (`EXTENSION_DIR` selects the build).
+
 ## Notes
 - Third-party iframes show placeholders with links to original content
 - YouTube/Vimeo embeds show video thumbnails with links
 - Tracking/analytics scripts are automatically skipped (won't cause errors)
 - The popup shows live progress during capture
 - For crawls, progress shows "X/Y pages" with real-time updates
-- In-page overlay shows status with a Stop button during capture
 

@@ -20,6 +20,12 @@
   },
   "homepage": "https://github.com/vikast908/SnapSite#readme",
   "devDependencies": {
-    "puppeteer": "^24.34.0"
+    "pngjs": "^7.0.0",
+    "puppeteer": "^24.34.0",
+    "ssim.js": "^5.0.1"
+  },
+  "scripts": {
+    "test": "node --test test/",
+    "benchmark": "node test/benchmark.mjs"
   }
 }

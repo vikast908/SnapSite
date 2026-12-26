@@ -275,7 +275,7 @@ if (openOptionsLink) {
 }
 
 // Message handler
-browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
+browserAPI.runtime.onMessage.addListener((message) => {
   console.log('[SnapSite Popup] Message:', message.type);
 
   switch (message.type) {
@@ -338,9 +338,6 @@ browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
       setStatus(`Warning: High memory (${message.percent}%)`);
       break;
   }
-
-  sendResponse({ received: true });
-  return true;
 });
 
 // Initialize — also query background for in-flight capture so reopening
