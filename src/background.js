@@ -21,7 +21,7 @@ async function getEffectiveConfig() {
 }
 
 // Track which tabs are currently capturing to prevent duplicate injections
-const capturingTabs = new Set();
+const capturingTabs = new Map(); // tabId -> job, so a stopped capture can tell it was replaced
 
 // Per-tab capture options (export mode, etc.) staged between message and injection
 const capturingOptions = new Map();
@@ -214,39 +214,45 @@ async function handleStartCapture(tabId, sendResponse) {
     sendResponse({ success: false, error: 'Capture already in progress for this tab' });
     return;
   }
-  capturingTabs.add(tabId);
+  const job = {};
+  capturingTabs.set(tabId, job);
+  const isCurrent = () => capturingTabs.get(tabId) === job;
+  const exportMode = capturingOptions.get(tabId)?.exportMode || 'zip';
+  capturingOptions.delete(tabId);
   sendResponse({ success: true });
 
   // Chrome stops an idle service worker after 30 seconds; calling an API resets that timer.
   const keepAlive = setInterval(() => browserAPI.runtime.getPlatformInfo(), 20_000);
   const notify = (message) => browserAPI.runtime.sendMessage(message).catch(() => {});
   const report = ({ phase, status, done, total }) => {
+    if (!isCurrent()) return;
     recordStatus(tabId, { phase, status, done, total });
     notify({ type: 'CAPTURE_STATUS', phase, status, progress: { done, total } });
   };
 
   try {
     const config = await getEffectiveConfig();
-    const exportMode = capturingOptions.get(tabId)?.exportMode || 'zip';
-    capturingOptions.delete(tabId);
     const captured = await capturePage(tabId, config, report);
-    // Stopping clears the tab from this set; the popup has already been told.
-    if (!capturingTabs.has(tabId)) return;
+    // Stopping removes the job; the popup has already been told.
+    if (!isCurrent()) return;
     const id = await savePage(captured);
     try {
+      if (!isCurrent()) return;
       report({ phase: 'saving', status: 'Saving the file' });
       await downloadPage(id, exportMode);
     } finally {
       await deletePages([id]);
     }
-    notify({ type: 'CAPTURE_COMPLETE' });
+    if (isCurrent()) notify({ type: 'CAPTURE_COMPLETE' });
   } catch (error) {
     console.error('[SnapSite BG] Capture failed:', error);
-    notify({ type: 'CAPTURE_ERROR', error: error.message });
+    if (isCurrent()) notify({ type: 'CAPTURE_ERROR', error: error.message });
   } finally {
     clearInterval(keepAlive);
-    capturingTabs.delete(tabId);
-    clearStatus(tabId);
+    if (isCurrent()) {
+      capturingTabs.delete(tabId);
+      clearStatus(tabId);
+    }
   }
 }
 
