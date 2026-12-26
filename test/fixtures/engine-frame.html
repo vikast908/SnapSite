@@ -1,0 +1,5 @@
+<!doctype html><link rel="stylesheet" href="font.css"><p style="font-family:Shared">frame text</p><img id="blob">
+<script>
+try { parent.document.body.dataset.reached = (parent.document.body.dataset.reached || '') + location.protocol; } catch {}
+fetch('small.png').then((r) => r.blob()).then((b) => { const i = document.getElementById('blob'); if (!i.src) i.src = URL.createObjectURL(b); }).catch(() => {});
+</script>

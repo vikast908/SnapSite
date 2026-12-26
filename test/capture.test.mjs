@@ -1,5 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdir } from 'node:fs/promises';
 import { launch, serveFixtures } from './harness.mjs';
 
 let ext;
@@ -112,8 +113,11 @@ test('stylesheet images and mixed srcset values survive', async () => {
   const page = await open('/review.html');
   const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
   const html = files['index.html'].toString();
-  assert.match(html, /\.bg\{[^}]*url\("?data:image\/png/);
-  assert.match(html, /srcset="data:image\/gif;base64,R0lGOD\S+ 1x, data:image\/png;base64,\S+ 2x"/);
+  const { page: offline, requests } = await ext.openOffline(files);
+  assert.match(await offline.$eval('.bg', (e) => getComputedStyle(e).backgroundImage), /assets\/[0-9a-f]{32}\.png/);
+  assert.ok(await offline.$eval('#set', (e) => e.naturalWidth) > 0);
+  assert.deepEqual(requests, []);
+  await offline.close();
   assert.ok(!html.includes('FRAME-SECRET-1'));
   await page.close();
 });
@@ -152,4 +156,61 @@ test('crawl pages share identical files and blocked start pages are refused', as
   assert.equal(reply.success, false);
   await helper.close();
   await blocked.close();
+});
+
+test('circular imports, captions, iframe fonts and iframe blob images are saved', async () => {
+  const page = await open('/engine.html');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  assert.ok(Object.keys(files).some((name) => name.endsWith('.ttf')), 'font used only by a frame');
+  const { page: offline } = await ext.openOffline(files);
+  assert.deepEqual(await offline.$$eval('#a, #b', (els) => els.map((e) => getComputedStyle(e).color)), ['rgb(1, 1, 1)', 'rgb(2, 2, 2)']);
+  assert.deepEqual(await offline.$$eval('iframe', (els) => els.map((f) => f.contentDocument.querySelector('#blob').naturalWidth > 0)), [true, true]);
+  const cue = await offline.evaluate(async () => {
+    const { track } = document.querySelector('track');
+    track.mode = 'showing';
+    for (let i = 0; i < 20 && !track.cues?.length; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    return track.cues?.[0]?.text;
+  });
+  assert.match(cue, /CAPTION/);
+  await offline.close();
+  await page.close();
+});
+
+test('interactive captures isolate scripts of iframes from other sites', async () => {
+  const page = await open('/engine.html', { interactive: true });
+  await page.evaluate(() => { delete document.body.dataset.reached; });
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  const { page: offline } = await ext.openOffline(files);
+  assert.deepEqual(await offline.$$eval('iframe', (els) => els.map((f) => f.sandbox.contains('allow-same-origin'))), [true, false]);
+  assert.equal((await offline.evaluate(() => document.body.dataset.reached)).match(/about:/g).length, 1);
+  await offline.close();
+  await page.close();
+});
+
+test('stopping a capture does not disturb its retry', async () => {
+  const page = await open('/index.html');
+  await page.evaluate(() => { document.body.append(Object.assign(new Image(), { src: '/slow.png' })); });
+  const popup = await ext.browser.newPage();
+  await popup.goto(ext.optionsUrl());
+  const before = (await readdir(ext.downloads)).length;
+  await page.bringToFront();
+  const done = await popup.evaluate(async (url) => {
+    const { id: tabId } = (await chrome.tabs.query({})).find((t) => t.url === url);
+    let completed = 0;
+    chrome.runtime.onMessage.addListener((m) => { if (m.type === 'CAPTURE_COMPLETE') completed++; });
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const start = () => chrome.runtime.sendMessage({ type: 'START_CAPTURE', tabId, options: { exportMode: 'zip' } });
+    await start();
+    await pause(300);
+    await chrome.runtime.sendMessage({ type: 'STOP_CAPTURE', tabId });
+    await start();
+    for (let i = 0; i < 100 && !completed; i++) await pause(200);
+    await pause(3000);
+    return completed;
+  }, page.url());
+  assert.equal(done, 1);
+  assert.equal((await readdir(ext.downloads)).length - before, 1);
+  await popup.close();
+  await page.close();
 });
