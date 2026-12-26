@@ -56,6 +56,8 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
   const styles = new Map();
   const imports = new Map(); // stylesheet URL -> URLs it waits for
   const declaredFonts = new Set();
+  // Frames share stylesheets, so a font used by any frame is kept. null: a frame's list was incomplete.
+  const loaded = frames.every((frame) => frame.loaded) ? new Set(frames.flatMap((frame) => frame.loaded)) : null;
   const limit = limiter(config.concurrency);
   const deadline = Date.now() + config.maxMillis;
   let bytes = 0;
@@ -115,7 +117,7 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
   const waitsFor = (url, target) => url === target || [...(imports.get(url) ?? [])].some((next) => waitsFor(next, target));
 
   // Returns the stored file name of a stylesheet, or null. An import that closes a cycle is dropped.
-  function stylesheet(url, loaded, importer) {
+  function stylesheet(url, importer) {
     if (importer) {
       if (waitsFor(url, importer)) return Promise.resolve(null);
       imports.set(importer, (imports.get(importer) ?? new Set()).add(url));
@@ -124,14 +126,14 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
       styles.set(url, (async () => {
         const blob = await download(url);
         if (!blob) return null;
-        const css = await processCss(await blob.text(), url, loaded, '', url);
+        const css = await processCss(await blob.text(), url, '', url);
         return store(new Blob([css], { type: 'text/css' }), url);
       })());
     }
     return styles.get(url);
   }
 
-  async function processCss(css, base, loaded, prefix, importer) {
+  async function processCss(css, base, prefix, importer) {
     return rewriteCss(css, async ({ url, type }) => {
       let full;
       try {
@@ -142,7 +144,7 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
       if (full.startsWith('data:')) return full;
       if (!/^(https?|blob):/.test(full)) return MISSING;
       if (type === 'import') {
-        const name = await stylesheet(full, loaded, importer);
+        const name = await stylesheet(full, importer);
         return name ? prefix + name : MISSING;
       }
       if (type === 'font') declaredFonts.add(full);
@@ -165,13 +167,12 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
   }
 
   async function resolveFrame(frame) {
-    const loaded = frame.loaded && new Set(frame.loaded);
     const values = await Promise.all(frame.refs.map(async (ref) => {
       if (ref.kind === 'css') {
-        const css = await processCss(ref.text, ref.base, loaded, 'assets/');
+        const css = await processCss(ref.text, ref.base, 'assets/');
         return css.replace(/<\/(style)/gi, '<\\/$1');
       }
-      const name = ref.kind === 'style' ? await stylesheet(ref.url, loaded) : await asset(ref.url, ref.kind);
+      const name = ref.kind === 'style' ? await stylesheet(ref.url) : await asset(ref.url, ref.kind);
       return name ? `assets/${name}` : MISSING;
     }));
     const html = frame.html.replace(REF, (_, index) => values[index]);
