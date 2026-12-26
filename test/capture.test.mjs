@@ -187,6 +187,20 @@ test('content that restarts or appears during the scroll is saved filled', async
   await page.close();
 });
 
+test('images are requested in the formats a browser accepts, which keeps them transparent', async () => {
+  const page = await open('/review.html');
+  await page.evaluate(() => new Promise((resolve) => {
+    const image = new Image();
+    image.onload = resolve;
+    image.id = 'negotiated';
+    image.src = '/negotiated';
+    document.body.append(image);
+  }));
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  assert.match(files['index.html'].toString(), /id="negotiated"[^>]* src="assets\/[0-9a-f]{32}\.png"/);
+  await page.close();
+});
+
 test('redaction covers frames, rich text and archive metadata', async () => {
   const page = await open('/review.html?invite=kim%40example.com', { redact: true });
   await page.evaluate(() => {

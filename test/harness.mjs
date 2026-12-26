@@ -50,6 +50,11 @@ export async function serveFixtures() {
         res.setHeader('content-type', 'font/ttf');
         return res.end(await readFile(systemFont));
       }
+      if (url.pathname === '/negotiated') {
+        // Like image servers that send JPEG unless the browser asks for something better.
+        res.setHeader('content-type', /image\/webp/.test(req.headers.accept) ? 'image/png' : 'image/jpeg');
+        return res.end(await readFile(path.join(fixtures, 'small.png')));
+      }
       if (url.pathname === '/slow.png') await new Promise((resolve) => setTimeout(resolve, 3000));
       let body = await readFile(path.join(fixtures, path.basename(url.pathname === '/slow.png' ? 'small.png' : url.pathname)));
       if (/^\/(index|engine)\.html$/.test(url.pathname)) body = body.toString().replaceAll('__OTHER_ORIGIN__', `http://127.0.0.1:${server.address().port}`);

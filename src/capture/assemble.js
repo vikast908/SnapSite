@@ -16,6 +16,9 @@ const MISSING = 'data:,';
 const NEEDS_EMBEDDING = /^(-webkit-)?mask|^shape-outside$|^clip-path$|^(-webkit-)?filter$/;
 const MAX_EMBEDDED_SVG = 64 * 1024;
 const MAX_EMBEDDED_VARIABLE = 2 * 1024 * 1024;
+// What Chrome sends. Image servers that are not told send JPEG, which loses transparency.
+const ACCEPT_IMAGE = 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8';
+const ACCEPT_STYLE = 'text/css,*/*;q=0.1';
 const REF = /snapsite-ref-(\d+)-end/g;
 const FRAME = /snapsite-frame-([a-z0-9]+)-end/g;
 
@@ -91,13 +94,14 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
     return name;
   }
 
-  async function request(url) {
+  async function request(url, accept) {
     if (url.startsWith('data:')) return (await fetch(url)).blob();
     if (!url.startsWith('blob:')) {
       try {
         const sameOrigin = new URL(url).origin === new URL(top.url).origin;
         const response = await fetch(url, {
           credentials: sameOrigin ? 'include' : 'omit',
+          headers: { accept },
           signal: AbortSignal.timeout(config.requestTimeoutMs),
         });
         if (response.ok) return await response.blob();
@@ -108,13 +112,13 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
     return dataUrl ? (await fetch(dataUrl)).blob() : null;
   }
 
-  function download(url, maxSize = Infinity) {
+  function download(url, maxSize = Infinity, accept = ACCEPT_IMAGE) {
     if (!downloads.has(url)) {
       const overLimit = downloads.size >= config.maxAssets;
       downloads.set(url, limit(async () => {
         let blob = null;
         if (!overLimit && Date.now() < deadline && downloaded < maxBytes) {
-          blob = await request(url).catch(() => null);
+          blob = await request(url, accept).catch(() => null);
           if (blob && (blob.size > maxSize || downloaded + blob.size > maxBytes)) blob = null;
           downloaded += blob?.size ?? 0;
         }
@@ -175,7 +179,7 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
     }
     if (!styles.has(url)) {
       styles.set(url, (async () => {
-        const blob = await download(url);
+        const blob = await download(url, Infinity, ACCEPT_STYLE);
         if (!blob) return null;
         const css = await processCss(await blob.text(), url, '', url);
         const name = await store(new Blob([css], { type: 'text/css' }), url);
