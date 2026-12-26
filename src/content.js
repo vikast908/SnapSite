@@ -1003,6 +1003,8 @@ const CONFIG = Object.assign({
       });
     }
 
+    const escapeForRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
     // Helper function to get filename from URL
     function getFilenameFromUrl(url) {
       try {
