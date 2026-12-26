@@ -93,14 +93,14 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
     return dataUrl ? (await fetch(dataUrl)).blob() : null;
   }
 
-  function download(url) {
+  function download(url, maxSize = Infinity) {
     if (!downloads.has(url)) {
       const overLimit = downloads.size >= config.maxAssets;
       downloads.set(url, limit(async () => {
         let blob = null;
         if (!overLimit && Date.now() < deadline && downloaded < maxBytes) {
           blob = await request(url).catch(() => null);
-          if (blob && downloaded + blob.size > maxBytes) blob = null;
+          if (blob && (blob.size > maxSize || downloaded + blob.size > maxBytes)) blob = null;
           downloaded += blob?.size ?? 0;
         }
         if (!blob?.size) failed++;
@@ -112,10 +112,9 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
   }
 
   async function asset(url, kind) {
-    const blob = await download(url);
+    const blob = await download(url, kind === 'media' ? config.maxMediaMB * 1024 * 1024 : undefined);
     if (!blob) return null;
     if (kind !== 'media' && kind !== 'script' && blob.type.startsWith('text/html')) return null;
-    if (kind === 'media' && blob.size > config.maxMediaMB * 1024 * 1024) return null;
     return store(blob, url);
   }
 
@@ -208,16 +207,18 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
   const scripts = config.interactive && !config.redact ? "'unsafe-inline' 'unsafe-eval' 'self' file: data: blob:" : "'none'";
   const policy = `default-src 'self' file: data: blob: 'unsafe-inline'; script-src ${scripts}; connect-src 'none'`;
   const capturedAt = new Date().toISOString();
+  const address = config.redact ? globalThis.SnapSiteSanitize.redactUrl(top.url) : top.url;
   const head = '<meta charset="utf-8">'
     + `<meta http-equiv="Content-Security-Policy" content="${policy}">`
-    + `<meta name="snapsite-source" content="${escapeAttribute(top.url)}">`
+    + `<meta name="snapsite-source" content="${escapeAttribute(address)}">`
     + `<meta name="snapsite-date" content="${capturedAt}">`;
   const html = top.doctype + fillFrames(resolved[0]).replace(/<head(\s[^>]*)?>/i, (tag) => tag + head);
 
   return {
     page: {
       url: top.url,
-      title: top.title || top.url,
+      title: top.title || address,
+      redacted: Boolean(config.redact),
       capturedAt,
       html,
       text: frames.map((frame) => frame.text).filter(Boolean).join('\n\n'),

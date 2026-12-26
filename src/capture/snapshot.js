@@ -353,7 +353,8 @@
           case 'source': return null;
           case 'track':
             if (!node.src) return null;
-            copy.setAttribute('src', assetRef(node.src, 'track'));
+            // Always a reference, even for data: URLs, so captions can be redacted.
+            copy.setAttribute('src', addRef({ kind: 'track', url: node.src }));
             return copy;
           case 'canvas': copyCanvas(node, copy); break;
           case 'iframe':
