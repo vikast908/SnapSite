@@ -2686,6 +2686,9 @@ const CONFIG = Object.assign({
         for (const pattern of patterns) {
           if (!pattern || pattern.length < 3) continue;
           if (!urlMap.has(pattern)) urlMap.set(pattern, replacement);
+          // The serialized HTML writes & as &amp;.
+          const escaped = pattern.replace(/&/g, '&amp;');
+          if (!urlMap.has(escaped)) urlMap.set(escaped, replacement);
         }
 
         assetMapping[url] = isSmall ? 'embedded' : `assets/${data.filename}`;
