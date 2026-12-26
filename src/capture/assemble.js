@@ -54,6 +54,7 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
   const assets = new Map();
   const downloads = new Map();
   const styles = new Map();
+  const imports = new Map(); // stylesheet URL -> URLs it waits for
   const declaredFonts = new Set();
   const limit = limiter(config.concurrency);
   const deadline = Date.now() + config.maxMillis;
@@ -111,21 +112,26 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
     return store(blob, url);
   }
 
-  // Returns the stored file name of a stylesheet, or null.
-  function stylesheet(url, loaded, chain = []) {
-    if (chain.includes(url)) return Promise.resolve(null);
+  const waitsFor = (url, target) => url === target || [...(imports.get(url) ?? [])].some((next) => waitsFor(next, target));
+
+  // Returns the stored file name of a stylesheet, or null. An import that closes a cycle is dropped.
+  function stylesheet(url, loaded, importer) {
+    if (importer) {
+      if (waitsFor(url, importer)) return Promise.resolve(null);
+      imports.set(importer, (imports.get(importer) ?? new Set()).add(url));
+    }
     if (!styles.has(url)) {
       styles.set(url, (async () => {
         const blob = await download(url);
         if (!blob) return null;
-        const css = await processCss(await blob.text(), url, loaded, '', [...chain, url]);
+        const css = await processCss(await blob.text(), url, loaded, '', url);
         return store(new Blob([css], { type: 'text/css' }), url);
       })());
     }
     return styles.get(url);
   }
 
-  async function processCss(css, base, loaded, prefix, chain = []) {
+  async function processCss(css, base, loaded, prefix, importer) {
     return rewriteCss(css, async ({ url, type }) => {
       let full;
       try {
@@ -136,7 +142,7 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
       if (full.startsWith('data:')) return full;
       if (!/^(https?|blob):/.test(full)) return MISSING;
       if (type === 'import') {
-        const name = await stylesheet(full, loaded, chain);
+        const name = await stylesheet(full, loaded, importer);
         return name ? prefix + name : MISSING;
       }
       if (type === 'font') declaredFonts.add(full);
