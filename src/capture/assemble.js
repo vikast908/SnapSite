@@ -12,6 +12,9 @@ const EXTENSIONS = {
   'audio/wav': 'wav', 'audio/mp4': 'm4a', 'application/pdf': 'pdf',
 };
 const MISSING = 'data:,';
+// Pages opened from disk may show image files, but not use them as masks or shapes.
+const NEEDS_EMBEDDING = /^(-webkit-)?mask|^shape-outside$|^clip-path$|^(-webkit-)?filter$/;
+const MAX_EMBEDDED_SVG = 64 * 1024;
 const REF = /snapsite-ref-(\d+)-end/g;
 const FRAME = /snapsite-frame-([a-z0-9]+)-end/g;
 
@@ -27,6 +30,13 @@ function extensionFor(blob, url) {
 export async function hashBlob(blob) {
   const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
   return [...new Uint8Array(digest).slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function toDataUrl(blob, type) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${type};base64,${btoa(binary)}`;
 }
 
 function limiter(max) {
@@ -142,6 +152,17 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
     return `data:text/vtt;charset=utf-8,${encodeURIComponent(config.redact ? globalThis.SnapSiteSanitize.redactText(text) : text)}`;
   }
 
+  // Icons often reach a mask through a custom property, so every small SVG is embedded.
+  async function embedded(url, property) {
+    const mask = NEEDS_EMBEDDING.test(property);
+    if (!mask && known.has(url) && !known.get(url).name.endsWith('.svg')) return null;
+    const blob = await download(url);
+    if (!blob || blob.type.startsWith('text/html')) return null;
+    const svg = extensionFor(blob, url) === 'svg';
+    if (!mask && !(svg && blob.size <= MAX_EMBEDDED_SVG)) return null;
+    return (await toDataUrl(blob, svg ? 'image/svg+xml' : blob.type || 'image/png')) + new URL(url).hash;
+  }
+
   // Returns the stored file name of a stylesheet, or null. An import that closes a cycle is dropped.
   function stylesheet(url, importer) {
     if (known.has(url)) return Promise.resolve(reuse(url));
@@ -165,7 +186,7 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
   }
 
   async function processCss(css, base, prefix, importer) {
-    return rewriteCss(css, async ({ url, type }) => {
+    return rewriteCss(css, async ({ url, type, property }) => {
       let full;
       try {
         full = new URL(url, base).href;
@@ -182,6 +203,8 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
       // Pages declare many font files and use few of them. A crawl shares stylesheets
       // between pages, so it needs them all.
       if (type === 'font' && !config.allFonts && loaded && !loaded.has(full)) return MISSING;
+      const data = type === 'image' && await embedded(full, property);
+      if (data) return data;
       const name = await asset(full, 'image');
       return name ? prefix + name : MISSING;
     });

@@ -1,4 +1,4 @@
-// Finds every URL in a stylesheet and replaces it with the value `resolve` returns.
+// Finds every URL in a stylesheet and replaces it with the value `resolve({ url, type, property })` returns.
 const TOKEN = new RegExp([
   /\/\*[\s\S]*?\*\//.source,
   /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s;"')]+))(?:\s*\))?/.source,
@@ -24,7 +24,8 @@ export async function rewriteCss(css, resolve) {
     parts.push(css.slice(last, match.index));
     last = match.index + text.length;
     const type = importUrl !== undefined ? 'import' : inFontFace ? 'font' : 'image';
-    parts.push(Promise.resolve(resolve({ url: unescape(url), type }))
+    const property = /(?:^|[;{}])\s*([\w-]+)\s*:[^;{}]*$/.exec(css.slice(Math.max(0, match.index - 500), match.index))?.[1].toLowerCase();
+    parts.push(Promise.resolve(resolve({ url: unescape(url), type, property }))
       .then((value) => `${type === 'import' ? '@import ' : ''}url("${value.replace(/["\\\n]/g, '\\$&')}")`));
   }
   parts.push(css.slice(last));

@@ -128,6 +128,21 @@ test('stylesheet images and mixed srcset values survive', async () => {
   await page.close();
 });
 
+test('icons drawn with CSS masks are embedded, because pages opened from disk cannot load them', async () => {
+  const page = await open('/review.html');
+  await page.evaluate(() => {
+    document.head.insertAdjacentHTML('beforeend', '<style>:root{--icon:url(/icon.svg)}#m1{mask:url("/small.png")}#m2{mask-image:var(--icon)}</style>');
+    document.body.insertAdjacentHTML('beforeend', '<i id="m1"></i><i id="m2"></i>');
+  });
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  const { page: offline } = await ext.openOffline(files);
+  const masks = await offline.$$eval('#m1, #m2', (els) => els.map((e) => getComputedStyle(e).maskImage));
+  assert.match(masks[0], /^url\("data:image\/png/);
+  assert.match(masks[1], /^url\("data:image\/svg/);
+  await offline.close();
+  await page.close();
+});
+
 test('redaction covers frames, rich text and archive metadata', async () => {
   const page = await open('/review.html?invite=kim%40example.com', { redact: true });
   await page.evaluate(() => {
