@@ -75,7 +75,7 @@ Scripts are removed by default, and a Content Security Policy in the saved file 
 ### Limits
 
 - Menus, tabs and carousels stay as they were when you saved the page. **Interactive mode** keeps the page's scripts, so they may work, but some sites break.
-- Animations run by scripts are frozen.
+- Animated SVG drawings, such as Lottie, keep playing if they repeat within about 10 seconds. Other animations run by scripts are frozen, and so are drawings in a site crawl.
 - Endless pages are scrolled up to 50 screens. Crawled pages load in background tabs and are not scrolled, so content added on scroll may be missing.
 - Streamed video is not saved.
 - Canvases that contain images from other sites cannot be read.

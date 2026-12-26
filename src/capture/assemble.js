@@ -15,6 +15,7 @@ const MISSING = 'data:,';
 // Pages opened from disk may show image files, but not use them as masks or shapes.
 const NEEDS_EMBEDDING = /^(-webkit-)?mask|^shape-outside$|^clip-path$|^(-webkit-)?filter$/;
 const MAX_EMBEDDED_SVG = 64 * 1024;
+const MAX_EMBEDDED_VARIABLE = 2 * 1024 * 1024;
 const REF = /snapsite-ref-(\d+)-end/g;
 const FRAME = /snapsite-frame-([a-z0-9]+)-end/g;
 
@@ -152,14 +153,16 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
     return `data:text/vtt;charset=utf-8,${encodeURIComponent(config.redact ? globalThis.SnapSiteSanitize.redactText(text) : text)}`;
   }
 
-  // Icons often reach a mask through a custom property, so every small SVG is embedded.
-  async function embedded(url, property) {
+  // Icons often reach a mask through a stylesheet's own properties, so every small SVG is embedded.
+  // An address in a custom property is read from the file that uses it, which may be in another folder.
+  async function embedded(url, property = '') {
     const mask = NEEDS_EMBEDDING.test(property);
-    if (!mask && known.has(url) && !known.get(url).name.endsWith('.svg')) return null;
+    const variable = property.startsWith('--');
+    if (!mask && !variable && known.has(url) && !known.get(url).name.endsWith('.svg')) return null;
     const blob = await download(url);
     if (!blob || blob.type.startsWith('text/html')) return null;
     const svg = extensionFor(blob, url) === 'svg';
-    if (!mask && !(svg && blob.size <= MAX_EMBEDDED_SVG)) return null;
+    if (!mask && blob.size > (variable ? MAX_EMBEDDED_VARIABLE : svg ? MAX_EMBEDDED_SVG : 0)) return null;
     return (await toDataUrl(blob, svg ? 'image/svg+xml' : blob.type || 'image/png')) + new URL(url).hash;
   }
 
@@ -228,6 +231,8 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
         return css.replace(/<\/(style)/gi, '<\\/$1');
       }
       if (ref.kind === 'track') return captions(ref.url);
+      const data = ref.property && await embedded(ref.url, ref.property);
+      if (data) return data;
       const name = ref.kind === 'style' ? await stylesheet(ref.url) : await asset(ref.url, ref.kind);
       return name ? `assets/${name}` : MISSING;
     }));

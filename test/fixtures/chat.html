@@ -1,0 +1,26 @@
+<!doctype html><title>Chat</title><style>#chat{height:200px;width:300px}</style>
+<div id="chat"><p>First message in the chat</p><p>Second message in the chat</p></div><div id="gallery" style="height:100px">Loading the pictures, please wait</div><div style="height:1500px"></div><ul id="rows"><li style="opacity:0">Row one</li><li style="opacity:0">Row two</li></ul><div style="height:2500px"></div>
+<script>
+  // Starts again each time it scrolls out of view, like a product demo.
+  let timers = [];
+  const messages = [...chat.children].map((p) => p.textContent);
+  new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting) return;
+    chat.replaceChildren();
+    gallery.innerHTML = '<img src="small.png">';
+    timers.forEach(clearTimeout);
+    timers = messages.map((text, i) => setTimeout(() => { chat.append(Object.assign(document.createElement('p'), { textContent: text })); }, 1500 + i * 700));
+  }).observe(chat);
+  // Shows its rows one by one, but only while it is on screen.
+  let timer;
+  new IntersectionObserver(([entry]) => {
+    clearInterval(timer);
+    if (!entry.isIntersecting) return;
+    rows.children[0].style.color = 'teal';
+    rows.children[1].style.color = 'teal';
+    timer = setInterval(() => {
+      const next = [...rows.children].find((row) => row.style.opacity === '0');
+      if (next) next.style.opacity = '1';
+    }, 500);
+  }).observe(rows);
+</script>

@@ -29,14 +29,22 @@
   }
 
   // Scrolls through the page so lazy content loads, then restores the position.
-  async function prepare({ maxScrollIterations = 50 } = {}) {
+  async function prepare({ maxScrollIterations = 50, interactive = false } = {}) {
     if (document.hidden) return prepareHidden();
+    const animations = globalThis.__snapsiteAnimations;
+    const settleBy = Date.now() + 15_000;
+    if (!interactive) {
+      animations.start(allRoots());
+      await pause(150);
+      await animations.settle(settleBy);
+    }
     const start = [scrollX, scrollY];
     for (let i = 0, y = 0; i < maxScrollIterations; i++) {
       y += innerHeight;
       if (y >= document.documentElement.scrollHeight) break;
       window.scrollTo({ top: y, behavior: 'instant' });
       await pause(60);
+      if (!interactive) await animations.settle(settleBy);
     }
     window.scrollTo({ left: start[0], top: start[1], behavior: 'instant' });
     const deadline = Date.now() + 4000;
@@ -44,6 +52,11 @@
     while (pending() && Date.now() < deadline) await pause(100);
     await Promise.race([document.fonts.ready, pause(1000)]);
     await pause(200);
+    // Last, because some demos only start a moment after they were on screen.
+    if (!interactive && await animations.reveal(Date.now() + 10_000)) {
+      window.scrollTo({ left: start[0], top: start[1], behavior: 'instant' });
+      await pause(200);
+    }
   }
 
   // Background tabs are never drawn, so scrolling loads nothing and timers run once a second.
@@ -51,6 +64,13 @@
   async function prepareHidden() {
     void document.body?.offsetHeight;
     await Promise.race([document.fonts.ready, pause(3000)]);
+  }
+
+  function allRoots(root = document) {
+    return [root, ...[...root.querySelectorAll('*')].flatMap((element) => {
+      const shadow = shadowRootOf(element);
+      return shadow ? allRoots(shadow) : [];
+    })];
   }
 
   // Tells each child frame which <iframe> element holds it.
@@ -108,6 +128,7 @@
 
   async function snapshot(options = {}) {
     const canvases = await readCanvases();
+    const recorded = globalThis.__snapsiteAnimations.finish();
     const doc = document.implementation.createHTMLDocument('');
     const base = document.baseURI;
     const refs = [];
@@ -124,7 +145,7 @@
     }
 
     function addRef(ref) {
-      const key = ref.url && `${ref.kind} ${ref.url}`;
+      const key = ref.url && `${ref.kind} ${ref.property ?? ''} ${ref.url}`;
       if (key && refByKey.has(key)) return refByKey.get(key);
       const placeholder = `snapsite-ref-${refs.length}-end`;
       refs.push(ref);
@@ -132,18 +153,20 @@
       return placeholder;
     }
 
-    function assetRef(url, kind = 'image') {
+    function assetRef(url, kind = 'image', property = undefined) {
       const full = absolute(url?.trim());
       if (!full || !/^(https?|blob|data|file):/.test(full)) return 'data:,';
       if (full.startsWith('data:') && full.length < 2048) return full;
-      return addRef({ kind, url: full });
+      return addRef({ kind, url: full, property });
     }
 
     function rewriteInlineCss(css) {
-      return css.replace(URL_IN_CSS, (match, a, b, c) => {
+      return css.replace(URL_IN_CSS, (match, a, b, c, index) => {
         const url = (a ?? b ?? c).trim();
         if (!url || url.startsWith('#')) return match;
-        return `url("${assetRef(url)}")`;
+        // Some properties cannot use files; see embedded() in assemble.js.
+        const property = /([\w-]+)\s*:[^;]*$/.exec(css.slice(0, index))?.[1].toLowerCase();
+        return `url("${assetRef(url, 'image', property)}")`;
       });
     }
 
@@ -317,11 +340,12 @@
         });
         copy.setAttribute('style', `${copy.getAttribute('style') || ''};${rewriteInlineCss(frozen.join(';'))}`);
       }
+      if (recorded.styles.has(element)) copy.setAttribute('style', `${copy.getAttribute('style') || ''};${recorded.styles.get(element)}`);
       if (copy.hasAttribute('background')) copy.setAttribute('background', assetRef(copy.getAttribute('background')));
     }
 
     function copyChildren(source, target, root) {
-      for (const child of source.childNodes) {
+      for (const child of recorded.contents.get(source) ?? source.childNodes) {
         const copy = copyNode(child, root);
         if (copy) target.appendChild(copy);
       }
@@ -407,6 +431,12 @@
       }
       if (/^(pre|listing)$/.test(tag) && node.firstChild?.data?.startsWith('\n')) copy.appendChild(doc.createTextNode('\n'));
       copyChildren(node, copy, root);
+      if (recorded.sheets.has(node)) {
+        const style = doc.createElementNS(SVG, 'style');
+        style.textContent = recorded.sheets.get(node);
+        copy.setAttribute('data-snapsite-loop', '');
+        copy.prepend(style);
+      }
       return copy;
     }
 

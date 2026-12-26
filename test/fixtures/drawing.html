@@ -1,0 +1,15 @@
+<!doctype html><title>Drawing</title>
+<svg id="loop" viewBox="0 0 100 100" width="300" height="300"><g id="card" opacity="0"><rect id="box" width="20" height="20" fill="teal"/></g><g id="late" style="display:none"><circle id="dot" cx="80" cy="80" r="9"/></g></svg>
+<svg id="once" viewBox="0 0 100 100" width="300" height="300"><rect id="grow" width="10" height="10" opacity="0"/></svg>
+<script>
+  // Loops every two seconds and starts blank, like a Lottie animation.
+  const began = performance.now();
+  (function draw() {
+    const t = ((performance.now() - began) % 2000) / 2000;
+    card.setAttribute('opacity', Math.min(1, t * 4));
+    box.setAttribute('transform', 'matrix(1,0,0,1,' + t * 60 + ',10)');
+    late.style.display = t > 0.5 ? 'block' : 'none';
+    grow.setAttribute('opacity', Math.min(1, (performance.now() - began) / 1500));
+    requestAnimationFrame(draw);
+  })();
+</script>

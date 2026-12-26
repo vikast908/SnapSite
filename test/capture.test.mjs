@@ -128,18 +128,62 @@ test('stylesheet images and mixed srcset values survive', async () => {
   await page.close();
 });
 
-test('icons drawn with CSS masks are embedded, because pages opened from disk cannot load them', async () => {
+test('masks and images in CSS variables are embedded, because their files would not load', async () => {
   const page = await open('/review.html');
   await page.evaluate(() => {
-    document.head.insertAdjacentHTML('beforeend', '<style>:root{--icon:url(/icon.svg)}#m1{mask:url("/small.png")}#m2{mask-image:var(--icon)}</style>');
-    document.body.insertAdjacentHTML('beforeend', '<i id="m1"></i><i id="m2"></i>');
+    document.head.insertAdjacentHTML('beforeend', '<style>:root{--icon:url(/icon.svg)}#m1{mask:url("/small.png")}#m2{mask-image:var(--icon)}</style><link rel="stylesheet" href="/uses-variable.css">');
+    document.body.insertAdjacentHTML('beforeend', '<i id="m1"></i><i id="m2"></i><i id="m3" style="mask-image:url(/small.png)"></i><i id="v1" style="--art:url(/small.png)"></i>');
+    return new Promise((resolve) => { document.querySelector('link[href="/uses-variable.css"]').onload = () => resolve(); });
   });
   const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
   const { page: offline } = await ext.openOffline(files);
   const masks = await offline.$$eval('#m1, #m2', (els) => els.map((e) => getComputedStyle(e).maskImage));
   assert.match(masks[0], /^url\("data:image\/png/);
   assert.match(masks[1], /^url\("data:image\/svg/);
+  assert.match(await offline.$eval('#m3', (e) => getComputedStyle(e).maskImage), /^url\("data:/);
+  // The stylesheet that uses the variable is in another folder than the page that sets it.
+  assert.match(await offline.$eval('#v1', (e) => getComputedStyle(e).backgroundImage), /^url\("data:/);
   await offline.close();
+  await page.close();
+});
+
+test('drawings animated by scripts keep playing without them', async () => {
+  const page = await open('/drawing.html');
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  assert.ok(!files['index.html'].toString().includes('requestAnimationFrame'));
+  const { page: offline } = await ext.openOffline(files);
+  const seen = await offline.evaluate(async () => {
+    const read = () => ({
+      card: Number(getComputedStyle(document.querySelector('#card')).opacity),
+      x: new DOMMatrix(getComputedStyle(document.querySelector('#box')).transform).e,
+      late: getComputedStyle(document.querySelector('#late')).display,
+      once: Number(getComputedStyle(document.querySelector('#grow')).opacity),
+    });
+    const animation = document.querySelector('#box').getAnimations()[0];
+    const length = animation?.effect.getTiming().duration;
+    const at = [];
+    for (const share of [0, 0.25, 0.5, 0.75]) {
+      document.getAnimations().forEach((a) => { a.pause(); a.currentTime = length * share; });
+      at.push(read());
+    }
+    return { length, at };
+  });
+  assert.ok(Math.abs(seen.length - 2000) < 150, 'loop of ' + seen.length + ' ms');
+  const spread = (values) => Math.max(...values) - Math.min(...values);
+  assert.ok(spread(seen.at.map((s) => s.x)) > 25, 'the box moves');
+  assert.deepEqual([...new Set(seen.at.map((s) => s.late))].sort(), ['block', 'none']);
+  assert.ok(seen.at.every((s) => s.once > 0.99), 'a finished drawing stays finished');
+  await offline.close();
+  await page.close();
+});
+
+test('content that restarts or appears during the scroll is saved filled', async () => {
+  const page = await open('/chat.html');
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  const html = files['index.html'].toString();
+  assert.match(html, /First message.*Second message/s);
+  assert.doesNotMatch(html, /Loading the pictures/);
+  assert.doesNotMatch(html, /<li style="opacity: ?0/, 'rows that appear on screen one by one');
   await page.close();
 });
 

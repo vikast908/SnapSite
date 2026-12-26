@@ -18,6 +18,7 @@ Start from any page and SnapSite follows the links, up to 1,000 pages. Pages ope
 
 WHAT IS SAVED
 - Complete styles, so hover effects and CSS animations keep working
+- Animated drawings that loop, such as Lottie, when you save a single page
 - Images, icons, backgrounds and canvases
 - The fonts the page uses
 - Video and audio files up to 25 MB, with captions

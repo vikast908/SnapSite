@@ -1,5 +1,6 @@
 import { assemble } from './assemble.js';
 
+const FILES = ['src/sanitize.js', 'src/capture/animations.js', 'src/capture/snapshot.js'];
 const api = typeof browser !== 'undefined' ? browser : chrome;
 
 // Captures the page in a tab. Resolves with { page, assets, stored }; see assemble().
@@ -14,10 +15,10 @@ export async function capturePage(tabId, config, { report = () => {}, known } = 
   };
 
   report({ phase: 'scrolling', status: 'Loading the full page' });
-  await api.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['src/sanitize.js', 'src/capture/snapshot.js'] });
-  await run('prepare', [{ maxScrollIterations: config.maxScrollIterations }]);
+  await api.scripting.executeScript({ target: { tabId, allFrames: true }, files: FILES });
+  await run('prepare', [{ maxScrollIterations: config.maxScrollIterations, interactive: config.interactive && !config.redact }]);
   // Frames may have been added while scrolling.
-  await api.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['src/sanitize.js', 'src/capture/snapshot.js'] });
+  await api.scripting.executeScript({ target: { tabId, allFrames: true }, files: FILES });
   await run('labelFrames', [], true);
 
   report({ phase: 'collecting', status: 'Copying the page' });
