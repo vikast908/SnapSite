@@ -48,10 +48,13 @@ function limiter(max) {
  * @param config merged settings
  * @param fetchFromPage (url) => data URL or null, used when the direct fetch fails
  * @param onProgress ({ done, total }) => void
+ * @param known Map of URL to { name, uses, fonts } for assets an earlier page of the crawl stored
  */
-export async function assemble(frames, config, fetchFromPage, onProgress = () => {}) {
+export async function assemble(frames, config, fetchFromPage, onProgress = () => {}, known = new Map()) {
   const [top] = frames;
   const assets = new Map();
+  const used = new Set();
+  const stored = new Map();
   const downloads = new Map();
   const styles = new Map();
   const declaredFonts = new Set();
@@ -63,6 +66,7 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
 
   async function store(blob, url) {
     const name = `${await hashBlob(blob)}.${extensionFor(blob, url)}`;
+    used.add(name);
     if (!assets.has(name)) {
       assets.set(name, blob);
       bytes += blob.size;
@@ -103,23 +107,38 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
     return downloads.get(url);
   }
 
+  function reuse(url) {
+    const entry = known.get(url);
+    entry?.uses.forEach((name) => used.add(name));
+    entry?.fonts?.forEach((font) => declaredFonts.add(font));
+    return entry?.name;
+  }
+
   async function asset(url, kind) {
+    if (known.has(url)) return reuse(url);
     const blob = await download(url);
     if (!blob) return null;
     if (kind !== 'media' && kind !== 'script' && blob.type.startsWith('text/html')) return null;
     if (kind === 'media' && blob.size > config.maxMediaMB * 1024 * 1024) return null;
-    return store(blob, url);
+    const name = await store(blob, url);
+    if (url.startsWith('http')) stored.set(url, { name, uses: [name] });
+    return name;
   }
 
   // Returns the stored file name of a stylesheet, or null.
   function stylesheet(url, loaded, chain = []) {
     if (chain.includes(url)) return Promise.resolve(null);
+    if (known.has(url)) return Promise.resolve(reuse(url));
     if (!styles.has(url)) {
       styles.set(url, (async () => {
         const blob = await download(url);
         if (!blob) return null;
         const css = await processCss(await blob.text(), url, loaded, '', [...chain, url]);
-        return store(new Blob([css], { type: 'text/css' }), url);
+        const name = await store(new Blob([css], { type: 'text/css' }), url);
+        const uses = [name, ...[...css.matchAll(/[0-9a-f]{32}\.\w+/g)].map(([file]) => file)];
+        for (const file of uses) for (const entry of stored.values()) if (entry.name === file) entry.uses.forEach((n) => uses.includes(n) || uses.push(n));
+        stored.set(url, { name, uses, fonts: [...declaredFonts] });
+        return name;
       })());
     }
     return styles.get(url);
@@ -140,8 +159,9 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
         return name ? prefix + name : MISSING;
       }
       if (type === 'font') declaredFonts.add(full);
-      // Pages declare many font files and use few of them.
-      if (type === 'font' && loaded && !loaded.has(full)) return MISSING;
+      // Pages declare many font files and use few of them. A crawl shares stylesheets
+      // between pages, so it needs them all.
+      if (type === 'font' && !config.allFonts && loaded && !loaded.has(full)) return MISSING;
       const name = await asset(full, 'image');
       return name ? prefix + name : MISSING;
     });
@@ -201,10 +221,12 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
       html,
       text: frames.map((frame) => frame.text).filter(Boolean).join('\n\n'),
       links: top.links,
-      assets: [...assets.keys()],
+      assets: [...used],
       size: bytes + html.length,
       failedAssets: failed,
     },
     assets,
+    stored,
+    status: top.status,
   };
 }

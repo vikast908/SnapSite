@@ -108,13 +108,6 @@
 - **All font variants**: Every weight, style, and format
 - **Icon fonts**: FontAwesome, Material Icons fully captured
 
-### Multi-Page Site Crawling
-- **Crawl entire websites** with the new "Crawl site" mode
-- Same-domain only crawling prevents unbounded crawls
-- Configurable max pages limit (default: 10, up to 500)
-- Single ZIP output with all pages and deduplicated assets
-- Real-time progress tracking in popup
-
 ### Enhanced Animation Capture
 - **CSS Hover States**: `:hover`, `:focus`, `:active` rules extracted and preserved
 - **JS Animation Libraries**: Detection for GSAP, Anime.js, Framer Motion, Lottie, ScrollMagic
@@ -148,19 +141,13 @@
 - Unzip and open `index.html` - works completely offline with no console errors
 
 ### Multi-Page Site Crawl
-- Open any page on the site you want to capture
-- Click the SnapSite icon and select **"Crawl Site"**
-- Set the max pages limit (default: 10)
-- Click **Start capture** to begin crawling
-- Progress shows "X/Y pages" as the crawl proceeds
-- Final ZIP contains all captured pages with shared assets
+- Open any page on the site, click the SnapSite icon and select **"Crawl Site"**
+- Set the maximum number of pages (up to 1,000) and, if you like, paths to include or skip
+- Pages open in up to three muted background tabs; your current tab is not touched
+- Pause and resume at any time. If the browser restarts, the popup offers to resume
+- The ZIP contains an `index.html` list, and links between saved pages work offline
 
-### Crawl Features
-- **Scope**: Same domain only - external links are skipped
-- **Progress**: Real-time page count and progress bar
-- **Stop anytime**: Click Stop to end the crawl early
-- **Memory warnings**: Alerts at 80% memory usage
-- **Continues in background**: Crawl continues even if you close the popup
+SnapSite stays on the starting site, follows `robots.txt` unless you turn that off, waits 0.3 seconds between pages, and never opens sign-out links.
 
 ## What's Included
 

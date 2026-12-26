@@ -65,20 +65,36 @@
     </label>
   </div>
 
-  <!-- Crawl Options (hidden by default) -->
+  <!-- Crawl Options -->
   <div id="crawlOptions" class="crawl-options hidden">
     <label>
-      <span>Max pages to crawl:</span>
-      <input type="number" id="maxPages" value="10" min="1" max="500">
+      <span>Maximum pages</span>
+      <input type="number" id="maxPages" value="50" min="1" max="1000">
+    </label>
+    <label class="stacked">
+      <span>Only these paths (optional)</span>
+      <input type="text" id="include" placeholder="/docs/*, /blog/*">
+    </label>
+    <label class="stacked">
+      <span>Skip these paths (optional)</span>
+      <input type="text" id="exclude" placeholder="/tags/*">
+    </label>
+    <label>
+      <span>Follow the site's robots.txt</span>
+      <input type="checkbox" id="respectRobots" checked>
     </label>
   </div>
 
-  <!-- Action Button - Shows Start or Stop based on state -->
-  <button id="startBtn" class="action-btn primary">Start Capture</button>
-  <button id="stopBtn" class="action-btn danger hidden">Stop Capture</button>
+  <button id="startBtn" class="action-btn primary">Capture page</button>
+  <button id="stopBtn" class="action-btn danger hidden">Stop capture</button>
+  <div id="pausedActions" class="paused-actions hidden">
+    <button id="resumeBtn" class="action-btn primary">Resume crawl</button>
+    <button id="finishBtn" class="action-btn secondary">Save pages so far</button>
+    <button id="discardBtn" class="action-btn secondary">Delete</button>
+  </div>
 
   <!-- Status -->
-  <div class="status-text" id="status">Ready to capture</div>
+  <div class="status-text" id="status">Ready</div>
 
   <!-- Progress -->
   <div class="progress-container">
@@ -86,8 +102,8 @@
       <div id="bar" class="bar"></div>
     </div>
     <div class="progress-meta">
-      <span id="countMeta">0 assets</span>
-      <span id="elapsedMeta">0s</span>
+      <span id="countMeta"></span>
+      <span id="elapsedMeta"></span>
       <span id="pct" class="pct">0%</span>
     </div>
   </div>

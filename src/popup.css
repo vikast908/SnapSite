@@ -329,3 +329,65 @@ body {
 .hidden {
   display: none !important;
 }
+
+.crawl-options label + label {
+  margin-top: 10px;
+}
+
+.crawl-options label.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.crawl-options input[type="text"] {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--ui-stroke);
+  border-radius: 6px;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font: inherit;
+}
+
+.crawl-options input[type="text"]:focus {
+  outline: none;
+  border-color: var(--ui-accent);
+}
+
+.crawl-options input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ui-accent);
+}
+
+.paused-actions {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.paused-actions .action-btn {
+  margin: 0;
+}
+
+.paused-actions .primary {
+  grid-column: 1 / -1;
+}
+
+.action-btn.secondary {
+  padding: 9px 12px;
+  background: var(--ui-muted-surface);
+  border: 1px solid var(--ui-stroke);
+  color: var(--ui-text);
+  font-size: 12px;
+}
+
+.action-btn.secondary:hover {
+  border-color: var(--ui-accent);
+}
+
+.status-text {
+  overflow-wrap: anywhere;
+}

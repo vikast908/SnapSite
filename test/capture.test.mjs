@@ -78,18 +78,6 @@ test('skip videos is honoured', async () => {
   assert.ok(!Object.keys(files).some((f) => f.endsWith('.mp4')));
 });
 
-test('blocked patterns are not crawled', async () => {
-  await ext.setOptions({ denylist: ['/p[34]\\.html', '('] });
-  const page = await ext.browser.newPage();
-  await page.goto(`${site.url}/index.html`);
-  const { files } = await ext.capture(page, { type: 'START_CRAWL', options: { maxPages: 10, crawlDelay: 100 } });
-  const index = files['index.html'].toString();
-  assert.match(index, /p2\.html/);
-  assert.match(index, /p5\.html/);
-  assert.doesNotMatch(index, /p3\.html|p4\.html/);
-  await page.close();
-});
-
 test('settings page saves options where captures read them', async () => {
   const page = await ext.browser.newPage();
   await page.goto((await ext.optionsUrl()));

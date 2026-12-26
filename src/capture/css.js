@@ -1,7 +1,7 @@
 // Finds every URL in a stylesheet and replaces it with the value `resolve` returns.
 const TOKEN = new RegExp([
   /\/\*[\s\S]*?\*\//.source,
-  /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s;"')]+))\s*\)?/.source,
+  /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s;"')]+))(?:\s*\))?/.source,
   /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)"'\s]+))\s*\)/.source,
   /(@font-face)\s*\{/.source,
   /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/.source,

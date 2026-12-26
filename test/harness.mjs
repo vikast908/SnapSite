@@ -4,10 +4,9 @@ import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
+import JSZip from 'jszip';
 import puppeteer from 'puppeteer';
 
-const JSZip = createRequire(import.meta.url)('../src/vendor/jszip.min.js');
 export const root = fileURLToPath(new URL('..', import.meta.url));
 const fixtures = path.join(root, 'test/fixtures');
 const types = { '.html': 'text/html', '.css': 'text/css', '.png': 'image/png', '.js': 'text/javascript', '.mp4': 'video/mp4' };
@@ -17,9 +16,20 @@ const large = { 1: Buffer.concat([await readFile(path.join(fixtures, 'small.png'
   2: Buffer.concat([await readFile(path.join(fixtures, 'bg.png')), randomBytes(600_000)]) };
 
 export async function serveFixtures() {
+  const requested = [];
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
+      requested.push(url.pathname);
+      if (url.pathname === '/robots.txt') return res.end('User-agent: *\nDisallow: /private');
+      const numbered = /^\/site\/(\d+)$/.exec(url.pathname);
+      if (numbered) {
+        const n = Number(numbered[1]);
+        res.setHeader('content-type', 'text/html');
+        return res.end(`<!doctype html><title>Page ${n}</title><link rel="stylesheet" href="/x.css"><h1>Page ${n}</h1><img src="/small.png">
+          <p>Words on page ${n}: ${'archive '.repeat(200)}</p><a href="/private">no</a><a href="/logout">bye</a>
+          ${[2 * n, 2 * n + 1].map((k) => `<a href="/site/${k}?utm_source=x#top">Page ${k}</a>`).join(' ')}`);
+      }
       if (url.pathname === '/photo') {
         res.setHeader('content-type', 'image/png');
         return res.end(large[url.searchParams.get('id')]);
@@ -42,12 +52,12 @@ export async function serveFixtures() {
     }
   });
   await new Promise((resolve) => server.listen(0, resolve));
-  return { url: `http://localhost:${server.address().port}`, close: () => server.close() };
+  return { url: `http://localhost:${server.address().port}`, requested, close: () => server.close() };
 }
 
-export async function launch() {
+export async function launch({ profile } = {}) {
   const browser = await puppeteer.launch({
-    headless: true, pipe: true, enableExtensions: [process.env.EXTENSION_DIR || root],
+    headless: true, pipe: true, userDataDir: profile, protocolTimeout: 900_000, enableExtensions: [process.env.EXTENSION_DIR || root],
     args: ['--no-sandbox', '--disable-features=LocalNetworkAccessChecks'], defaultViewport: { width: 1280, height: 800 },
   });
   const target = await browser.waitForTarget((t) => t.type() === 'service_worker' && t.url().endsWith('background.js'));
@@ -63,6 +73,23 @@ export async function launch() {
     await page.close();
   }
 
+  async function tabId(page) {
+    const helper = await browser.newPage();
+    await helper.goto(optionsUrl());
+    const id = await helper.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => t.url === url).id, page.url());
+    await helper.close();
+    return id;
+  }
+
+  // Sends a message from an extension page, as the popup would.
+  async function message(body) {
+    const page = await browser.newPage();
+    await page.goto(optionsUrl());
+    const reply = await page.evaluate((m) => chrome.runtime.sendMessage(m), body);
+    await page.close();
+    return reply;
+  }
+
   // Resolves with the unzipped output: { files: {name: Buffer}, zipBytes, seconds }.
   async function capture(page, message, timeout = 60_000) {
     if (process.env.DEBUG) page.on('console', (m) => console.log(m.text().slice(0, 200)));
@@ -75,20 +102,26 @@ export async function launch() {
       const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
       chrome.runtime.sendMessage({ ...msg, tabId: tab.id });
     }, page.url(), message);
+    const file = await waitForFile(before, timeout);
+    const seconds = (Date.now() - started) / 1000;
+    await popup.close();
+    return { ...file, seconds };
+  }
+
+  async function waitForFile(before, timeout = 60_000) {
+    const started = Date.now();
     let name;
     while (!name) {
       if (Date.now() - started > timeout) throw new Error('No download within the time limit');
       await new Promise((r) => setTimeout(r, 200));
       name = (await readdir(downloads)).find((f) => !before.has(f) && /\.(zip|html)$/.test(f));
     }
-    const seconds = (Date.now() - started) / 1000;
-    await popup.close();
     const data = await readFile(path.join(downloads, name));
-    if (name.endsWith('.html')) return { files: { 'index.html': data }, zipBytes: data.length, seconds };
+    if (name.endsWith('.html')) return { files: { 'index.html': data }, zipBytes: data.length };
     const zip = await JSZip.loadAsync(data);
     const files = {};
     for (const f of Object.values(zip.files)) if (!f.dir) files[f.name] = await f.async('nodebuffer');
-    return { files, zipBytes: data.length, seconds };
+    return { files, zipBytes: data.length };
   }
 
   // Opens a capture with every network request blocked and recorded.
@@ -118,5 +151,5 @@ export async function launch() {
     await rm(downloads, { recursive: true, force: true });
   };
   const optionsUrl = () => `chrome-extension://${extensionId}/src/options.html`;
-  return { browser, optionsUrl, setOptions, capture, openOffline, close };
+  return { browser, optionsUrl, tabId, message, waitForFile: (timeout) => waitForFile(new Set(), timeout), setOptions, capture, openOffline, close };
 }

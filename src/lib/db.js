@@ -1,16 +1,22 @@
 // IndexedDB storage shared by the background worker and extension pages.
 const NAME = 'snapsite';
-const VERSION = 1;
+const VERSION = 2;
 let opening;
 
 function open() {
   opening ??= new Promise((resolve, reject) => {
     const request = indexedDB.open(NAME, VERSION);
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = ({ oldVersion }) => {
       const db = request.result;
-      const pages = db.createObjectStore('pages', { keyPath: 'id', autoIncrement: true });
-      pages.createIndex('assets', 'assets', { multiEntry: true });
-      db.createObjectStore('assets', { keyPath: 'name' });
+      if (oldVersion < 1) {
+        db.createObjectStore('pages', { keyPath: 'id', autoIncrement: true }).createIndex('assets', 'assets', { multiEntry: true });
+        db.createObjectStore('assets', { keyPath: 'name' });
+      }
+      if (oldVersion < 2) {
+        request.transaction.objectStore('pages').createIndex('crawlId', 'crawlId');
+        db.createObjectStore('crawls', { keyPath: 'id', autoIncrement: true });
+        db.createObjectStore('queue', { keyPath: ['crawlId', 'url'] }).createIndex('next', ['crawlId', 'state', 'order']);
+      }
     };
     request.onsuccess = () => {
       request.result.onversionchange = () => { request.result.close(); opening = null; };

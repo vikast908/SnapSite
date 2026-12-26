@@ -20,12 +20,15 @@
   },
   "homepage": "https://github.com/vikast908/SnapSite#readme",
   "devDependencies": {
+    "jszip": "^3.10.2",
     "pngjs": "^7.0.0",
     "puppeteer": "^24.34.0",
     "ssim.js": "^5.0.1"
   },
   "scripts": {
-    "test": "node --test test/",
-    "benchmark": "node test/benchmark.mjs"
-  }
+    "test": "node --test test/*.test.mjs",
+    "benchmark": "node test/benchmark.mjs",
+    "benchmark:crawl": "node test/crawl-benchmark.mjs"
+  },
+  "type": "module"
 }
