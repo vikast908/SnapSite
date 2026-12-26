@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SnapSite",
-  "version": "1.0",
-  "description": "Save webpages offline with full source code & assets. Works on all major browsers.",
+  "version": "3.0.0",
+  "description": "Save web pages and whole sites offline, with their images, fonts and styles.",
 
   "permissions": [
     "activeTab",
