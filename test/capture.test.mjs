@@ -100,3 +100,56 @@ test('settings page saves options where captures read them', async () => {
   assert.equal(saved.snapsiteOptions.redact, true);
   await page.close();
 });
+
+async function open(path, options = {}) {
+  await ext.setOptions(options);
+  const page = await ext.browser.newPage();
+  await page.goto(site.url + path);
+  return page;
+}
+
+test('stylesheet images and mixed srcset values survive', async () => {
+  const page = await open('/review.html');
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  const html = files['index.html'].toString();
+  assert.match(html, /\.bg\{[^}]*url\("?data:image\/png/);
+  assert.match(html, /srcset="data:image\/gif;base64,R0lGOD\S+ 1x, data:image\/png;base64,\S+ 2x"/);
+  assert.ok(!html.includes('FRAME-SECRET-1'));
+  await page.close();
+});
+
+test('redaction covers frames, rich text and archive metadata', async () => {
+  const page = await open('/review.html', { redact: true });
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  let all = Object.values(files).map(String).join('\n');
+  all += [...all.matchAll(/data:text\/html[^,]*;base64,([A-Za-z0-9+/=]+)/g)].map(([, data]) => Buffer.from(data, 'base64').toString()).join('\n');
+  for (const secret of ['jane@example.com', 'inner@example.com', 'my private note', 'FRAME-SECRET-1', 'FRAME-SECRET-2']) assert.ok(!all.includes(secret), secret);
+  await page.close();
+});
+
+test('the size limit covers files that would cross it', async () => {
+  const page = await open('/index.html', { maxZipMB: 1 });
+  const { zipBytes } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  assert.ok(zipBytes <= 1024 * 1024, String(zipBytes));
+  await page.close();
+});
+
+test('crawl pages share identical files and blocked start pages are refused', async () => {
+  const page = await open('/review.html');
+  const { files } = await ext.capture(page, { type: 'START_CRAWL', options: { maxPages: 2, crawlDelay: 100 } });
+  const tag = /<img[^>]*id="same"[^>]*>/.exec(files['page-1.html'].toString())?.[0];
+  const image = /src="(assets\/[^"]+)"/.exec(tag)?.[1];
+  assert.ok(files[image], `${tag} not in ${Object.keys(files)}`);
+  await page.close();
+
+  const blocked = await open('/review.html', { denylist: ['review'] });
+  const helper = await ext.browser.newPage();
+  await helper.goto(ext.optionsUrl());
+  const reply = await helper.evaluate(async (url) => {
+    const tab = (await chrome.tabs.query({})).find((t) => t.url === url);
+    return chrome.runtime.sendMessage({ type: 'START_CRAWL', tabId: tab.id, options: {} });
+  }, blocked.url());
+  assert.equal(reply.success, false);
+  await helper.close();
+  await blocked.close();
+});

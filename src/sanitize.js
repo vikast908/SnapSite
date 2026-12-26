@@ -6,7 +6,7 @@
   const CARD = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g;
   const TOKEN = /\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}\b/g;
   const SECRET_META = /csrf|xsrf|token|nonce/i;
-  const TEXT_ATTRIBUTES = ['title', 'alt', 'placeholder', 'aria-label', 'content', 'value', 'data-gi-content'];
+  const TEXT_ATTRIBUTES = ['title', 'alt', 'placeholder', 'aria-label', 'content', 'value'];
 
   function passesLuhn(digits) {
     let sum = 0;
@@ -54,6 +54,8 @@
   }
 
   function redact(root) {
+    root.querySelectorAll('[contenteditable]:not([contenteditable="false" i])').forEach((el) => { el.textContent = ''; });
+    root.querySelectorAll('[data-gi-content]').forEach((el) => el.removeAttribute('data-gi-content'));
     root.querySelectorAll('input, textarea').forEach((el) => {
       if (el.matches('[type="submit" i], [type="button" i], [type="reset" i]')) return;
       el.removeAttribute('value');
@@ -77,9 +79,19 @@
     });
   }
 
+  function sanitizeFrames(root, options) {
+    root.querySelectorAll('iframe, frame').forEach((el) => {
+      if (el.hasAttribute('srcdoc')) el.setAttribute('srcdoc', sanitizeHtml(el.getAttribute('srcdoc'), options));
+      // Frames saved from a URL are cleaned when downloaded; the sandbox covers documents written into data: URLs.
+      if (options.stripScripts || options.redact) el.setAttribute('sandbox', '');
+      if (options.redact && /^data:text\/html(?!;base64)/i.test(el.getAttribute('src') || '')) el.removeAttribute('src');
+    });
+  }
+
   function sanitizeDocument(doc, options = {}) {
     eachRoot(doc, (root) => {
       removeSecrets(root);
+      sanitizeFrames(root, options);
       // Page scripts often carry account data as inline JSON, so redaction removes them too.
       if (options.stripScripts || options.redact) removeScripts(root);
       if (options.skipVideo) root.querySelectorAll('video source, video track').forEach((el) => el.remove());

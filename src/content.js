@@ -1003,6 +1003,8 @@ const CONFIG = Object.assign({
       });
     }
 
+    const escapeForRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
     // Helper function to get filename from URL
     function getFilenameFromUrl(url) {
       try {
@@ -2450,14 +2452,15 @@ const CONFIG = Object.assign({
 
       let lastProgressUpdate = Date.now();
       let skippedCount = 0;
-      let downloadedBytes = 0;
+      const maxBytes = CONFIG.maxZipMB * 1024 * 1024;
+      let downloadedBytes = document.documentElement.outerHTML.length;
 
       // Helper to wrap download with overall timeout
       async function downloadWithTimeout(url, info) {
         // Skip tracking URLs immediately
         const isVideo = info?.type === 'video' || /\.(mp4|webm|mov|m4v|ogv)(\?|$)/i.test(url);
         const outOfBudget = Date.now() - CAPTURE_START_TIME > CONFIG.maxMillis ||
-          downloadedBytes > CONFIG.maxZipMB * 1024 * 1024;
+          downloadedBytes >= maxBytes;
         if (shouldSkipUrl(url) || outOfBudget || (CONFIG.skipVideo && isVideo)) {
           skippedCount++;
           return null;
@@ -2491,9 +2494,14 @@ const CONFIG = Object.assign({
             });
           }
 
-          const blob = await downloadWithTimeout(url, info);
-          if (blob) {
-            downloadedBytes += blob.size;
+          let blob = await downloadWithTimeout(url, info);
+          if (blob?.type.startsWith('text/html')) {
+            blob = new Blob([SnapSiteSanitize.sanitizeHtml(await blob.text(), CONFIG)], { type: blob.type });
+          }
+          // Embedded files grow by a third as base64.
+          const savedBytes = blob ? (blob.size < EMBED_THRESHOLD ? Math.ceil(blob.size / 3) * 4 : blob.size) : 0;
+          if (blob && downloadedBytes + savedBytes <= maxBytes) {
+            downloadedBytes += savedBytes;
             try {
               // Only compute hash for larger files (deduplication benefit)
               // Skip hash for small files to save CPU
@@ -2678,6 +2686,9 @@ const CONFIG = Object.assign({
         for (const pattern of patterns) {
           if (!pattern || pattern.length < 3) continue;
           if (!urlMap.has(pattern)) urlMap.set(pattern, replacement);
+          // The serialized HTML writes & as &amp;.
+          const escaped = pattern.replace(/&/g, '&amp;');
+          if (!urlMap.has(escaped)) urlMap.set(escaped, replacement);
         }
 
         assetMapping[url] = isSmall ? 'embedded' : `assets/${data.filename}`;
@@ -2687,7 +2698,7 @@ const CONFIG = Object.assign({
     }
 
     // Pass 1: single-URL attributes (src, href, poster, data-*)
-    const ATTR_URL_RE = /(\b(?:src|href|poster|data-src|data-lazy|data-original|data-url|data-image|data-bg|data-background)\s*=\s*)(["'])([^"']+)\2/gi;
+    const ATTR_URL_RE = /((?<![\w-])(?:src|href|poster|data-src|data-lazy|data-original|data-url|data-image|data-bg|data-background)\s*=\s*)(["'])([^"']+)\2/gi;
     modifiedHtml = modifiedHtml.replace(ATTR_URL_RE, (match, lead, quote, value) => {
       const rep = urlMap.get(value);
       return rep ? `${lead}${quote}${rep}${quote}` : match;
@@ -2696,15 +2707,11 @@ const CONFIG = Object.assign({
     // Pass 2: srcset (comma-separated URL + descriptor pairs)
     const SRCSET_RE = /\b(srcset|imagesrcset)(\s*=\s*)(["'])([^"']+)\3/gi;
     modifiedHtml = modifiedHtml.replace(SRCSET_RE, (match, attr, eq, quote, value) => {
-      const rewritten = value.split(',').map(part => {
-        const trimmed = part.trim();
-        if (!trimmed) return part;
-        const spaceIdx = trimmed.search(/\s/);
-        const srcUrl = spaceIdx === -1 ? trimmed : trimmed.substring(0, spaceIdx);
-        const descriptor = spaceIdx === -1 ? '' : trimmed.substring(spaceIdx);
+      // Candidates end at a comma followed by whitespace; data: URLs contain commas themselves.
+      const rewritten = value.replace(/([^\s,]\S*[^\s,]|[^\s,])(?=\s|,|$)(\s+[\d.]+[wxh])?/g, (part, srcUrl, descriptor = '') => {
         const rep = urlMap.get(srcUrl);
         return rep ? `${rep}${descriptor}` : part;
-      }).join(', ');
+      });
       return `${attr}${eq}${quote}${rewritten}${quote}`;
     });
 
@@ -3974,6 +3981,9 @@ const CONFIG = Object.assign({
 
     finalHtml = SnapSiteSanitize.sanitizeHtml(finalHtml, CONFIG);
 
+    const describe = CONFIG.redact ? SnapSiteSanitize.redactText : (text) => text;
+    const pageTitle = describe(document.title);
+
     // ==================== CRAWL MODE BRANCH (v2.0) ====================
     if (isCrawlMode) {
       console.log('[SnapSite] Crawl mode: Sending page data to background...');
@@ -3994,7 +4004,7 @@ const CONFIG = Object.assign({
             ? assetB64.substring(assetB64.indexOf(',') + 1)
             : assetB64;
           const hash = data.hash || await hashBlob(data.blob);
-          browserAPI.runtime.sendMessage({
+          const reply = await browserAPI.runtime.sendMessage({
             type: 'ASSET_REGISTER',
             url,
             hash,
@@ -4004,6 +4014,10 @@ const CONFIG = Object.assign({
               mimeType: data.blob.type
             }
           });
+          // An earlier page may have stored the same bytes under another name.
+          if (reply?.filename && reply.filename !== data.filename) {
+            finalHtml = finalHtml.replaceAll(`assets/${data.filename}`, `assets/${reply.filename}`);
+          }
           registered++;
         } catch (e) {
           console.warn('[SnapSite] Failed to register crawl asset:', url, e?.message);
@@ -4018,8 +4032,8 @@ const CONFIG = Object.assign({
       browserAPI.runtime.sendMessage({
         type: 'PAGE_CAPTURED',
         pageData: {
-          url: window.location.href,
-          title: document.title,
+          url: describe(window.location.href),
+          title: pageTitle,
           html: finalHtml
         },
         links: links
@@ -4091,8 +4105,8 @@ const CONFIG = Object.assign({
     const activeLibsFromGlobals = Object.entries(globalLibraryFlags).filter(([_, v]) => v).map(([k]) => k);
     const readme = `# Captured Page Information
 
-URL: ${window.location.href}
-Title: ${document.title}
+URL: ${describe(window.location.href)}
+Title: ${pageTitle}
 Captured: ${new Date().toISOString()}
 SnapSite Version: 2.1.0
 
