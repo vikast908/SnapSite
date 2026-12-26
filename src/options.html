@@ -3,22 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>SnapSite Settings</title>
-  <script>
-    // Apply theme - default to dark, migrate existing users
-    (function() {
-      const browserAPI = typeof browser !== 'undefined' ? browser : chrome;
-      browserAPI.storage.sync.get(['snapsiteTheme', 'themeMigrated'], function(result) {
-        // One-time migration: switch to dark if not yet migrated
-        if (!result.themeMigrated) {
-          browserAPI.storage.sync.set({ snapsiteTheme: 'dark', themeMigrated: true });
-          return; // Already dark from HTML
-        }
-        if (result.snapsiteTheme === 'light') {
-          document.documentElement.setAttribute('data-theme', 'light');
-        }
-      });
-    })();
-  </script>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="options.css">
 </head>
@@ -69,7 +54,7 @@
         <div class="form-group">
           <label class="form-label" for="maxMillis">
             Max Runtime
-            <span class="form-description">Seconds before timeout</span>
+            <span class="form-description">Seconds before remaining downloads are skipped</span>
           </label>
           <input id="maxMillis" type="number" min="10" max="600" step="5">
         </div>
@@ -92,7 +77,7 @@
         <div class="form-group">
           <label class="form-label" for="maxZipMB">
             Max ZIP Size
-            <span class="form-description">Maximum size in MB</span>
+            <span class="form-description">Stop adding files after this many MB</span>
           </label>
           <input id="maxZipMB" type="number" min="50" max="4096" step="50">
         </div>
@@ -109,20 +94,6 @@
         Capture Options
       </h2>
       <div class="checkbox-group">
-        <div class="checkbox-item">
-          <input id="saveWithoutPrompt" type="checkbox">
-          <label for="saveWithoutPrompt">
-            Auto-save ZIP
-            <span class="form-description">Download without filename dialog</span>
-          </label>
-        </div>
-        <div class="checkbox-item">
-          <input id="showOverlay" type="checkbox">
-          <label for="showOverlay">
-            Show progress overlay
-            <span class="form-description">Display capture progress on page</span>
-          </label>
-        </div>
         <div class="checkbox-item">
           <input id="skipVideo" type="checkbox">
           <label for="skipVideo">
@@ -161,14 +132,7 @@
           <input id="redact" type="checkbox">
           <label for="redact">
             Redact sensitive text
-            <span class="form-description">Replace authenticated content</span>
-          </label>
-        </div>
-        <div class="checkbox-item">
-          <input id="fontFallback" type="checkbox">
-          <label for="fontFallback">
-            Font fallback
-            <span class="form-description">Improve offline text rendering</span>
+            <span class="form-description">Hide emails, phone and card numbers, long tokens and form entries. Also removes scripts. Names and images are not hidden.</span>
           </label>
         </div>
       </div>
@@ -212,7 +176,6 @@
     </div>
   </div>
 
-  <script src="browser-polyfill.js"></script>
-  <script src="options.js"></script>
+  <script type="module" src="options.js"></script>
 </body>
 </html>

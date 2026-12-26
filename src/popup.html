@@ -2,22 +2,7 @@
 <html data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <script>
-    // Apply theme - default to dark, migrate existing users
-    (function() {
-      const browserAPI = typeof browser !== 'undefined' ? browser : chrome;
-      browserAPI.storage.sync.get(['snapsiteTheme', 'themeMigrated'], function(result) {
-        // One-time migration: switch to dark if not yet migrated
-        if (!result.themeMigrated) {
-          browserAPI.storage.sync.set({ snapsiteTheme: 'dark', themeMigrated: true });
-          return; // Already dark from HTML
-        }
-        if (result.snapsiteTheme === 'light') {
-          document.documentElement.setAttribute('data-theme', 'light');
-        }
-      });
-    })();
-  </script>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="popup.css">
 </head>
@@ -69,6 +54,17 @@
     </button>
   </div>
 
+  <!-- Single-page export options -->
+  <div id="singleOptions" class="crawl-options">
+    <label>
+      <span>Export as:</span>
+      <select id="exportMode">
+        <option value="zip" selected>ZIP (HTML + assets folder)</option>
+        <option value="singleHtml">Single-file HTML (everything inlined)</option>
+      </select>
+    </label>
+  </div>
+
   <!-- Crawl Options (hidden by default) -->
   <div id="crawlOptions" class="crawl-options hidden">
     <label>
@@ -96,7 +92,6 @@
     </div>
   </div>
 
-  <script src="browser-polyfill.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
