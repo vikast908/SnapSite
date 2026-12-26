@@ -12,6 +12,20 @@ window.__SNAPSITE_RUNNING__ = true;
 // Check if this is crawl mode (set by background script before injection)
 const isCrawlMode = window.__SNAPSITE_CRAWL_MODE__ || false;
 const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
+const exportMode = window.__SNAPSITE_EXPORT_MODE__ || 'zip'; // 'zip' | 'singleHtml'
+
+// Config from background (merged defaults + user overrides). Falls back to hard
+// defaults so the content script still runs if injection order ever changes.
+const CONFIG = Object.assign({
+  maxMillis: 120000,
+  maxAssets: 50000,
+  concurrency: 25,
+  requestTimeoutMs: 10000,
+  embedThresholdKB: 500,
+  captureScrollAnimations: true,
+  maxScrollIterations: 30,
+  denylist: []
+}, window.__SNAPSITE_CONFIG__ || {});
 
 (async function() {
   console.log('[SnapSite] Content script starting...', isCrawlMode ? '(Crawl Mode)' : '(Single Page Mode)');
@@ -295,22 +309,28 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
       }
     }
 
-    // Trigger scroll-based animations by scrolling the page
-    // Enhanced for sites with scroll-position image sequences (like wabi.ai)
+    // Trigger scroll-based animations by scrolling the page.
+    // Respects CONFIG.captureScrollAnimations and an overall time budget to avoid
+    // the 20+ second stall that unbounded scrolling caused on tall pages.
     async function triggerScrollAnimations() {
-      console.log('[SnapSite] Triggering scroll animations (enhanced)...');
+      if (!CONFIG.captureScrollAnimations) {
+        console.log('[SnapSite] Scroll animation capture disabled in config');
+        return;
+      }
+      console.log('[SnapSite] Triggering scroll animations...');
 
       const scrollHeight = document.documentElement.scrollHeight;
       const viewportHeight = window.innerHeight;
+      const SCROLL_BUDGET_MS = 8000; // total wall-clock budget for this phase
+      const scrollStart = Date.now();
+      const budgetExpired = () => Date.now() - scrollStart > SCROLL_BUDGET_MS;
 
-      // More scroll steps for smoother capture of scroll-triggered content
-      // Use 20 steps minimum, or 1 step per viewport height
-      const scrollSteps = Math.max(20, Math.ceil(scrollHeight / viewportHeight));
+      // Cap the number of steps using the config + a hard ceiling. On a
+      // 50-viewport page the old code ran 100+ waits; this keeps it bounded.
+      const hardCap = Math.max(10, CONFIG.maxScrollIterations || 30);
+      const scrollSteps = Math.min(hardCap, Math.max(10, Math.ceil(scrollHeight / viewportHeight)));
 
-      // Track all images discovered during scroll to ensure they're loaded
       const discoveredImages = new Set();
-
-      // Helper to collect visible images at current scroll position
       const collectVisibleImages = () => {
         document.querySelectorAll('img[src], img[data-src], [style*="background-image"]').forEach(el => {
           const src = el.src || el.dataset.src || '';
@@ -320,58 +340,36 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
         });
       };
 
-      // Scroll through the page slowly to trigger all scroll-based animations
       for (let i = 0; i <= scrollSteps; i++) {
+        if (budgetExpired()) { console.log('[SnapSite] Scroll budget exhausted, stopping'); break; }
         const scrollPos = (scrollHeight - viewportHeight) * (i / scrollSteps);
         window.scrollTo({ top: scrollPos, behavior: 'instant' });
-
-        // Wait longer at each position for animations to settle
-        // Scroll-triggered animations often need 300-500ms to complete
-        await new Promise(r => setTimeout(r, 400));
-
-        // Collect any images visible at this scroll position
-        collectVisibleImages();
-
-        // Extra wait at key positions (every 25% of page)
-        if (i % Math.floor(scrollSteps / 4) === 0) {
-          await new Promise(r => setTimeout(r, 300));
-        }
-      }
-
-      // Do a second slower pass for complex scroll animations
-      console.log('[SnapSite] Second scroll pass for complex animations...');
-      for (let i = scrollSteps; i >= 0; i--) {
-        const scrollPos = (scrollHeight - viewportHeight) * (i / scrollSteps);
-        window.scrollTo({ top: scrollPos, behavior: 'instant' });
-        await new Promise(r => setTimeout(r, 200));
+        await new Promise(r => setTimeout(r, 250));
         collectVisibleImages();
       }
 
-      // Final scroll to capture full page state
-      window.scrollTo({ top: scrollHeight, behavior: 'instant' });
-      await new Promise(r => setTimeout(r, 500));
-      collectVisibleImages();
+      // Final scroll to capture full page state (only if we still have budget).
+      if (!budgetExpired()) {
+        window.scrollTo({ top: scrollHeight, behavior: 'instant' });
+        await new Promise(r => setTimeout(r, 300));
+        collectVisibleImages();
+      }
 
-      // Scroll back to top
       window.scrollTo({ top: 0, behavior: 'instant' });
-      await new Promise(r => setTimeout(r, 300));
+      await new Promise(r => setTimeout(r, 200));
 
-      console.log(`[SnapSite] Scroll animation complete. Discovered ${discoveredImages.size} images.`);
+      console.log(`[SnapSite] Scroll animation complete (${Date.now() - scrollStart}ms). Discovered ${discoveredImages.size} images.`);
 
-      // Force load any lazy images that were discovered
       for (const src of discoveredImages) {
         if (src && !src.startsWith('data:')) {
           try {
             const img = new Image();
             img.src = src;
-          } catch (e) {
-            // Ignore load errors
-          }
+          } catch (e) { /* ignore */ }
         }
       }
 
-      // Wait for images to start loading
-      await new Promise(r => setTimeout(r, 500));
+      await new Promise(r => setTimeout(r, 300));
     }
 
     // Detect and capture scroll-based image sequences (like wabi.ai flipbook animations)
@@ -700,14 +698,15 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
       return posters;
     }
 
-    // Performance constants (v2.0 - increased for better throughput)
-    // v2.1 Enhanced limits for comprehensive capture
-    const MAX_CONCURRENT = 25;      // 25 parallel downloads (was 15)
-    const MAX_ASSETS = 50000;       // 50k assets (was 2000)
-    const DOWNLOAD_TIMEOUT = 10000; // 10s timeout per asset (reduced from 30s to prevent hanging)
-    const ASSET_OVERALL_TIMEOUT = 15000; // 15s max per asset including all retries
-    const EMBED_THRESHOLD = 500000; // 500KB - embed smaller assets as base64 (was 100KB)
+    // Performance constants pulled from CONFIG (which merges defaults.js + user overrides).
+    const MAX_CONCURRENT = CONFIG.concurrency;
+    const MAX_ASSETS = CONFIG.maxAssets;
+    const DOWNLOAD_TIMEOUT = CONFIG.requestTimeoutMs;
+    const ASSET_OVERALL_TIMEOUT = Math.max(DOWNLOAD_TIMEOUT + 5000, 15000);
+    // singleHtml mode forces everything to embed; otherwise honor the threshold.
+    const EMBED_THRESHOLD = exportMode === 'singleHtml' ? Infinity : (CONFIG.embedThresholdKB * 1024);
     const MAX_IMAGE_DIMENSION = 2000;
+    const CAPTURE_START_TIME = Date.now();
 
     // URLs to skip (tracking, analytics, third-party scripts that commonly block)
     const SKIP_URL_PATTERNS = [
@@ -759,11 +758,72 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
     // File extensions that should NEVER be skipped (images, fonts, etc.)
     const NEVER_SKIP_EXTENSIONS = /\.(woff2?|ttf|otf|eot|svg|png|jpe?g|gif|webp|avif|ico|css)(\?|$)/i;
 
+    // Animation / interaction libraries — match these URLs aggressively so their
+    // scripts are downloaded, local-rewritten, and their animations replay offline.
+    // Keep patterns tight (match CDN path, not the whole domain) to avoid over-capturing.
+    const ANIMATION_LIBRARY_PATTERNS = [
+      // GSAP family (TweenMax, TweenLite, ScrollTrigger, Draggable, MorphSVG…)
+      /\/gsap(?:\.|-|\/)/i,
+      /\/(?:Tween|Timeline)(?:Max|Lite)\b/i,
+      /\/ScrollTrigger(?:\.|-)/i,
+      /\/(?:MorphSVG|Draggable|SplitText|MotionPath|Flip|CustomEase)(?:Plugin)?(?:\.|-)/i,
+      /cdn\.jsdelivr\.net\/npm\/gsap/i,
+      /unpkg\.com\/gsap/i,
+      // Lottie (airbnb / lottie-web / dotlottie)
+      /lottie(?:-web|-player|_light|_svg|_canvas)?\.(?:min\.)?js/i,
+      /@lottiefiles\/lottie-player/i,
+      /@lottiefiles\/dotlottie/i,
+      // Framer Motion
+      /framer-motion/i,
+      /\/framer\.(?:min\.)?js/i,
+      // anime.js
+      /\/anime(?:\.|-)(?:min\.)?js/i,
+      // three.js + helpers
+      /\/three(?:\.|-)(?:min\.|module\.)?js/i,
+      /\/OrbitControls(?:\.|-)/i,
+      // ScrollMagic / ScrollReveal / AOS / Barba
+      /ScrollMagic(?:\.|-)/i,
+      /scrollreveal(?:\.|-)/i,
+      /\/aos(?:\.|-)(?:min\.)?js/i,
+      /\/barba(?:\.|-)/i,
+      // Velocity / Mo.js / Popmotion / Rive / Paper.js / p5
+      /\/velocity(?:\.|-)/i,
+      /\/mo(?:\.|-)(?:min\.)?js/i,
+      /popmotion/i,
+      /@rive-app/i,
+      /\/rive(?:\.|-)(?:min\.)?js/i,
+      /\/paper(?:\.|-)(?:min\.)?js/i,
+      /\/p5(?:\.|-)(?:min\.)?js/i,
+      // SplitType / GSAP SplitText
+      /splittype/i,
+      // Typed.js
+      /\/typed(?:\.|-)(?:min\.)?js/i,
+      // Swiper (animated carousels) + Splide / Keen / Flickity / Slick
+      /\/swiper(?:-bundle)?(?:\.|-)/i,
+      /\/splide(?:\.|-)/i,
+      /keen-slider/i,
+      /\/flickity(?:\.|-|\/)/i,
+      /\/slick(?:\.|-)/i,
+      // Motion One
+      /\/motion(?:-dom|-react)?(?:\.|-)(?:min\.)?js/i,
+      // matter.js / Locomotive
+      /matter(?:-js)?(?:\.|-)(?:min\.)?js/i,
+      /locomotive-scroll/i
+    ];
+
+    function isAnimationLibrary(url) {
+      if (!url) return false;
+      return ANIMATION_LIBRARY_PATTERNS.some(p => p.test(url));
+    }
+
     // Check if URL should be skipped
     function shouldSkipUrl(url) {
       if (!url) return true;
       // Never skip fonts, images, or CSS files
       if (NEVER_SKIP_EXTENSIONS.test(url)) return false;
+      // Animation libraries override any tracker-like match — some CDNs (e.g. jsdelivr,
+      // unpkg) could theoretically false-positive if a tracker is hosted there too.
+      if (isAnimationLibrary(url)) return false;
       return SKIP_URL_PATTERNS.some(pattern => pattern.test(url));
     }
 
@@ -919,6 +979,29 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
       });
     }
 
+    // Fetch text (CSS, JS) with a CORS-aware fallback through the background.
+    // Cross-origin stylesheets on sites like Stripe will fail direct fetch from
+    // a content-script context; the background script has <all_urls> and can
+    // retrieve them. Returns the text body or null.
+    async function fetchTextWithFallback(url) {
+      // First try sheet.cssRules if this URL matches an accessible stylesheet.
+      // That's cheapest and avoids two round-trips when CORS permits access.
+      try {
+        const direct = await fetch(url, { credentials: 'omit' });
+        if (direct && direct.ok) {
+          return await direct.text();
+        }
+      } catch (e) { /* CORS / network error — fall through */ }
+
+      // Fallback: route through background.
+      try {
+        const blob = await fetchViaBackground(url);
+        if (blob) return await blob.text();
+      } catch (e) { /* swallowed */ }
+
+      return null;
+    }
+
     // Helper function to convert blob to base64
     function blobToBase64(blob) {
       return new Promise((resolve, reject) => {
@@ -973,11 +1056,18 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
     // Step 1.5: Enhanced animation capture (v2.0)
     browserAPI.runtime.sendMessage({
       type: 'CAPTURE_STATUS',
-      status: 'Capturing animations...'
+      status: 'Capturing animations...',
+      phase: 'scrolling'
     });
 
     // Trigger scroll animations to ensure all lazy content loads
     await triggerScrollAnimations();
+
+    browserAPI.runtime.sendMessage({
+      type: 'CAPTURE_STATUS',
+      status: 'Detecting animation libraries and states…',
+      phase: 'collecting'
+    });
 
     // Detect and preload image sequences (for scroll-based flipbook animations)
     const imageSequences = detectImageSequences();
@@ -1013,6 +1103,11 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
 
     // Wait for JavaScript-rendered content with smart detection
     console.log('[SnapSite] Waiting for JS-rendered content...');
+    browserAPI.runtime.sendMessage({
+      type: 'CAPTURE_STATUS',
+      status: 'Waiting for dynamic content…',
+      phase: 'collecting'
+    });
 
     // Smart wait: keep checking until SVGs appear or timeout
     let waitAttempts = 0;
@@ -1034,6 +1129,14 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
       // If we have SVGs with content and count is stable, we're done
       if (svgsWithContent > 0 && currentSvgCount === lastSvgCount) {
         console.log('[SnapSite] SVG content detected and stable, proceeding...');
+        break;
+      }
+
+      // If the page has no SVGs at all and the count has been stable for a
+      // couple of ticks, there's nothing to wait for. Exit after ~1.5s instead
+      // of burning the full 10s timeout.
+      if (currentSvgCount === 0 && currentSvgCount === lastSvgCount && waitAttempts >= 3) {
+        console.log('[SnapSite] No SVGs on page, skipping remaining wait...');
         break;
       }
 
@@ -1570,12 +1673,27 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
     const allStyleSheets = [...document.styleSheets];
     let fontCount = 0;
 
-    // Helper function to extract font URLs from CSS text
+    // Helper function to extract font URLs from CSS text.
+    // Uses brace counting so multi-format src declarations aren't truncated.
     function extractFontUrlsFromCSS(cssText, baseUrl) {
       const fontUrls = [];
-      // Match @font-face blocks
-      const fontFaceRegex = /@font-face\s*\{[^}]*\}/gi;
-      const fontFaceBlocks = cssText.match(fontFaceRegex) || [];
+      const fontFaceBlocks = [];
+      const pattern = /@font-face\s*\{/gi;
+      let match;
+      while ((match = pattern.exec(cssText)) !== null) {
+        const startIndex = match.index;
+        let braceCount = 1;
+        let i = pattern.lastIndex;
+        while (braceCount > 0 && i < cssText.length) {
+          const ch = cssText[i];
+          if (ch === '{') braceCount++;
+          else if (ch === '}') braceCount--;
+          i++;
+        }
+        if (braceCount !== 0) break;
+        fontFaceBlocks.push(cssText.substring(startIndex, i));
+        pattern.lastIndex = i;
+      }
 
       fontFaceBlocks.forEach(block => {
         // Extract URLs from src property
@@ -1662,14 +1780,11 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
       return true;
     });
 
-    // Fetch all stylesheets in parallel
+    // Fetch all stylesheets in parallel (via background proxy when CORS blocks direct fetch)
     const stylesheetPromises = stylesheetsToFetch.map(async link => {
       try {
-        const response = await fetch(link.href, { mode: 'cors', credentials: 'omit' });
-        if (response.ok) {
-          const cssText = await response.text();
-          return { href: link.href, cssText };
-        }
+        const cssText = await fetchTextWithFallback(link.href);
+        if (cssText) return { href: link.href, cssText };
       } catch (e) {}
       return null;
     });
@@ -1691,13 +1806,54 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
 
     console.log(`[SnapSite] Found ${fontCount} font files`);
 
-    // Collect script files (for reference, will be removed later for offline safety)
+    // Collect script files. Keep `type` metadata so animation libraries can be
+    // given priority / marked for re-injection into the offline HTML.
     console.log('[SnapSite] Collecting script files...');
+    const detectedLibraries = new Set();
     document.querySelectorAll('script[src]').forEach(script => {
-      if (script.src && !script.src.startsWith('data:')) {
-        assetsToDownload.set(script.src, {type: 'script', element: script});
+      if (!script.src || script.src.startsWith('data:')) return;
+      const isLib = isAnimationLibrary(script.src);
+      if (isLib) {
+        detectedLibraries.add(script.src);
+        // Mark the element + stash the original CDN URL. The fallback shim
+        // (injected at the top of <head> below) will swap back to this URL
+        // if the local asset fails to load — useful when the captured page
+        // is viewed with network access but the ZIP is malformed, or when
+        // the user simply wants the freshest library version.
+        script.setAttribute('data-snapsite-lib', 'true');
+        script.setAttribute('data-snapsite-original-src', script.src);
       }
+      assetsToDownload.set(script.src, {
+        type: isLib ? 'animation-library' : 'script',
+        element: script,
+        critical: isLib
+      });
     });
+
+    // Also detect globally-loaded libraries (window.gsap, window.anime, etc.)
+    // for the README/stats output — doesn't affect download behavior.
+    const globalLibraryFlags = {
+      gsap: !!window.gsap || !!window.TweenMax || !!window.TweenLite,
+      anime: !!window.anime,
+      framerMotion: !!document.querySelector('[data-framer-component-type]'),
+      three: !!window.THREE,
+      lottie: !!window.lottie || !!document.querySelector('lottie-player, dotlottie-player, [data-lottie]'),
+      scrollMagic: !!window.ScrollMagic,
+      aos: !!window.AOS,
+      barba: !!window.barba,
+      swiper: !!window.Swiper,
+      splide: !!window.Splide,
+      rive: !!window.rive || !!document.querySelector('canvas[data-rive]'),
+      p5: !!window.p5,
+      typed: !!window.Typed
+    };
+    const activeLibraries = Object.entries(globalLibraryFlags).filter(([_, v]) => v).map(([k]) => k);
+    if (activeLibraries.length > 0) {
+      console.log('[SnapSite] Animation libraries detected on page:', activeLibraries.join(', '));
+    }
+    if (detectedLibraries.size > 0) {
+      console.log(`[SnapSite] ${detectedLibraries.size} library script(s) queued for download`);
+    }
 
     // NOTE: Audio and srcset already collected in enhanced section above
 
@@ -2230,7 +2386,52 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
 
     console.log(`[SnapSite] Total assets to download: ${assetsToDownload.size}`);
 
-    // Safety check - limit total assets to prevent memory issues
+    browserAPI.runtime.sendMessage({
+      type: 'CAPTURE_STATUS',
+      status: `Found ${assetsToDownload.size} assets to download`,
+      phase: 'collecting',
+      progress: { done: 0, total: Math.max(1, assetsToDownload.size) }
+    });
+
+    // Crawl-mode dedup: if an earlier page in this crawl already downloaded an
+    // asset, skip the re-download. We stub the entry in downloadedAssets so URL
+    // replacement still rewrites to assets/<filename> — the blob itself lives in
+    // the background's crawlState.assets and gets written to the final ZIP there.
+    const knownCrawlAssets = window.__SNAPSITE_CRAWL_KNOWN_ASSETS__ || {};
+    let reusedFromPriorPages = 0;
+    if (isCrawlMode && knownCrawlAssets) {
+      for (const url of [...assetsToDownload.keys()]) {
+        if (knownCrawlAssets[url]) {
+          downloadedAssets.set(url, {
+            blob: null,
+            base64: null,
+            filename: knownCrawlAssets[url].filename,
+            crawlReused: true
+          });
+          assetsToDownload.delete(url);
+          reusedFromPriorPages++;
+        }
+      }
+      if (reusedFromPriorPages > 0) {
+        console.log(`[SnapSite] Crawl dedup: reusing ${reusedFromPriorPages} assets from prior pages`);
+      }
+    }
+
+    // Safety check - limit total assets to prevent memory issues.
+    // Before trimming, reorder so critical animation-library scripts come first —
+    // that way they survive even if the tail of the queue gets dropped, and they
+    // land in download-complete state before the HTML serialization pass.
+    if (assetsToDownload.size > 0) {
+      const entries = [...assetsToDownload.entries()];
+      entries.sort((a, b) => {
+        const aCrit = a[1]?.critical ? 0 : 1;
+        const bCrit = b[1]?.critical ? 0 : 1;
+        return aCrit - bCrit;
+      });
+      assetsToDownload.clear();
+      for (const [k, v] of entries) assetsToDownload.set(k, v);
+    }
+
     if (assetsToDownload.size > MAX_ASSETS) {
       console.warn(`[SnapSite] Too many assets (${assetsToDownload.size}), limiting to ${MAX_ASSETS}`);
       const limitedAssets = new Map([...assetsToDownload.entries()].slice(0, MAX_ASSETS));
@@ -2241,7 +2442,8 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
     // Step 3: Download all assets with concurrency control and deduplication
     browserAPI.runtime.sendMessage({
       type: 'CAPTURE_STATUS',
-      status: `Downloading ${assetsToDownload.size} assets...`
+      status: `Downloading ${assetsToDownload.size} assets...`,
+      phase: 'downloading'
     });
     let downloadCount = 0;
     let successCount = 0;
@@ -2289,7 +2491,8 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
             lastProgressUpdate = now;
             browserAPI.runtime.sendMessage({
               type: 'CAPTURE_STATUS',
-              status: `Downloading... ${downloadCount}/${total} (${skippedCount} skipped)`,
+              status: `Downloading ${downloadCount}/${total} (${skippedCount} skipped)`,
+              phase: 'downloading',
               progress: { done: downloadCount, total }
             });
           }
@@ -2317,8 +2520,11 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
                 deduplicatedCount++;
                 successCount++;
               } else {
-                // New unique asset
-                const base64 = await blobToBase64(blob);
+                // Only base64-encode assets that will actually be embedded.
+                // Larger assets get written to the assets/ folder and never use the
+                // base64 string — encoding them upfront wasted ~1.33x memory per asset.
+                const willEmbed = blob.size < EMBED_THRESHOLD;
+                const base64 = willEmbed ? await blobToBase64(blob) : null;
                 const filename = getFilenameFromUrl(url);
                 const assetData = { blob, base64, filename, hash };
                 downloadedAssets.set(url, assetData);
@@ -2345,6 +2551,11 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
 
     // Step 4: Clone document and replace asset URLs
     console.log('[SnapSite] Creating modified HTML...');
+    browserAPI.runtime.sendMessage({
+      type: 'CAPTURE_STATUS',
+      status: 'Processing HTML and replacing asset URLs…',
+      phase: 'processing'
+    });
 
     // First, replace canvas elements with images
     canvases.forEach((canvas, index) => {
@@ -2436,81 +2647,78 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
     const htmlContent = doctype + '\n' + document.documentElement.outerHTML;
     console.log('[SnapSite] DOCTYPE preserved:', doctype);
 
-    // Replace asset URLs with base64 or local paths
+    // Replace asset URLs with base64 or local paths.
+    //
+    // Old approach: for each asset × 7 URL patterns, compile a regex and sweep the
+    // whole HTML string. That's O(assets × patterns × htmlSize) and on large pages
+    // with thousands of assets it dominated total capture time.
+    //
+    // New approach: build a single lookup map (pattern → replacement), then do a
+    // fixed number of passes over the HTML with compiled-once regexes. Each match
+    // gets its replacement by O(1) map lookup.
     let modifiedHtml = htmlContent;
     const assetMapping = {};
-
-    // Helper to escape URL for regex
-    function escapeForRegex(str) {
-      return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    }
+    const urlMap = new Map();
 
     for (const [url, data] of downloadedAssets) {
-      // Skip canvas entries (already handled)
-      if (url.startsWith('canvas-')) {
-        continue;
-      }
+      if (url.startsWith('canvas-') || url.startsWith('data:')) continue;
+      // Crawl-reused entries have no blob but do have a filename — still replace.
+      if (!data.blob && !data.crawlReused) continue;
 
-      // Skip data URIs - they're already embedded
-      if (url.startsWith('data:')) {
-        continue;
-      }
-
-      if (!data.blob) continue;
-
-      const isSmall = data.blob.size < EMBED_THRESHOLD;
+      const isSmall = data.blob && data.blob.size < EMBED_THRESHOLD && data.base64;
       const replacement = isSmall ? data.base64 : `assets/${data.filename}`;
 
-      // Try multiple URL patterns for replacement
       try {
         const urlObj = new URL(url);
         const patterns = [
-          url, // Full URL: https://example.com/path/image.png
-          urlObj.protocol + '//' + urlObj.host + urlObj.pathname, // Without query string
-          '//' + urlObj.host + urlObj.pathname, // Protocol-relative: //example.com/path/image.png
-          urlObj.pathname, // Just the path: /path/image.png
-          urlObj.pathname.replace(/^\//, ''), // Path without leading slash: path/image.png
-          urlObj.pathname.split('/').pop(), // Just filename: image.png
+          url,
+          urlObj.protocol + '//' + urlObj.host + urlObj.pathname,
+          '//' + urlObj.host + urlObj.pathname,
+          urlObj.pathname,
+          urlObj.pathname.replace(/^\//, ''),
+          urlObj.pathname.split('/').pop(),
+          url.replace(window.location.origin, '')
         ];
 
-        // Also add the original src attribute value if different
-        const originalSrc = url.replace(window.location.origin, '');
-        if (!patterns.includes(originalSrc)) {
-          patterns.push(originalSrc);
+        for (const pattern of patterns) {
+          if (!pattern || pattern.length < 3) continue;
+          if (!urlMap.has(pattern)) urlMap.set(pattern, replacement);
         }
-
-        patterns.forEach(pattern => {
-          // Skip very short patterns to avoid false positives
-          if (!pattern || pattern.length < 3) {
-            return;
-          }
-
-          const escapedPattern = escapeForRegex(pattern);
-
-          // Comprehensive attribute matching for image replacement
-          const attrNames = 'src|href|poster|data-src|data-lazy|data-original|data-url|data-image|data-bg|data-background|srcset';
-          const contextualRegex = new RegExp(
-            `((?:${attrNames})\\s*=\\s*["'])${escapedPattern}(["'])` +
-            `|(url\\(["']?)${escapedPattern}(["']?\\))`,
-            'gi'
-          );
-
-          modifiedHtml = modifiedHtml.replace(contextualRegex, (match, prefix1, suffix1, prefix2, suffix2) => {
-            if (prefix1) {
-              return `${prefix1}${replacement}${suffix1}`;
-            } else if (prefix2) {
-              return `${prefix2}${replacement}${suffix2}`;
-            }
-            return match;
-          });
-        });
 
         assetMapping[url] = isSmall ? 'embedded' : `assets/${data.filename}`;
       } catch (e) {
-        // Skip invalid URLs
         console.warn('[SnapSite] Skipping invalid URL:', url);
       }
     }
+
+    // Pass 1: single-URL attributes (src, href, poster, data-*)
+    const ATTR_URL_RE = /(\b(?:src|href|poster|data-src|data-lazy|data-original|data-url|data-image|data-bg|data-background)\s*=\s*)(["'])([^"']+)\2/gi;
+    modifiedHtml = modifiedHtml.replace(ATTR_URL_RE, (match, lead, quote, value) => {
+      const rep = urlMap.get(value);
+      return rep ? `${lead}${quote}${rep}${quote}` : match;
+    });
+
+    // Pass 2: srcset (comma-separated URL + descriptor pairs)
+    const SRCSET_RE = /\b(srcset|imagesrcset)(\s*=\s*)(["'])([^"']+)\3/gi;
+    modifiedHtml = modifiedHtml.replace(SRCSET_RE, (match, attr, eq, quote, value) => {
+      const rewritten = value.split(',').map(part => {
+        const trimmed = part.trim();
+        if (!trimmed) return part;
+        const spaceIdx = trimmed.search(/\s/);
+        const srcUrl = spaceIdx === -1 ? trimmed : trimmed.substring(0, spaceIdx);
+        const descriptor = spaceIdx === -1 ? '' : trimmed.substring(spaceIdx);
+        const rep = urlMap.get(srcUrl);
+        return rep ? `${rep}${descriptor}` : part;
+      }).join(', ');
+      return `${attr}${eq}${quote}${rewritten}${quote}`;
+    });
+
+    // Pass 3: CSS url() references in inline styles
+    const CSS_URL_RE = /url\(\s*(["']?)([^"')]+)\1\s*\)/gi;
+    modifiedHtml = modifiedHtml.replace(CSS_URL_RE, (match, quote, value) => {
+      const rep = urlMap.get(value);
+      return rep ? `url(${quote}${rep}${quote})` : match;
+    });
 
     // Step 5: Get stylesheets and scripts
     console.log('[SnapSite] Capturing stylesheets...');
@@ -2893,15 +3101,46 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
     console.log(`[SnapSite] Found ${linkStyles.length} linked stylesheets`);
     let stylesheetsLoaded = 0;
     let stylesheetsFailed = 0;
+    // Track failed URLs so we can keep their <link> tags in the output as an
+    // online fallback (better than a silently-broken page when offline was optional).
+    const failedStylesheetUrls = new Set();
 
+    if (linkStyles.length > 0) {
+      browserAPI.runtime.sendMessage({
+        type: 'CAPTURE_STATUS',
+        status: `Fetching ${linkStyles.length} stylesheet${linkStyles.length === 1 ? '' : 's'}…`,
+        phase: 'fetchingCss',
+        progress: { done: 0, total: linkStyles.length }
+      });
+    }
+
+    let linkIndex = 0;
     for (const link of linkStyles) {
+      linkIndex++;
+      // Keep the popup alive with per-sheet progress — this phase can stall
+      // for 5-30s on sites with many cross-origin stylesheets.
+      browserAPI.runtime.sendMessage({
+        type: 'CAPTURE_STATUS',
+        status: `Fetching stylesheet ${linkIndex}/${linkStyles.length}…`,
+        phase: 'fetchingCss',
+        progress: { done: linkIndex, total: linkStyles.length }
+      });
       try {
         console.log(`[SnapSite] Fetching stylesheet: ${link.href}`);
-        const response = await fetch(link.href);
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+        // Cross-origin stylesheets (common on Stripe, Shopify, marketing sites)
+        // fail direct fetch from content-script context. fetchTextWithFallback
+        // routes through the background (which has <all_urls>) on failure.
+        let cssText = await fetchTextWithFallback(link.href);
+        if (!cssText) {
+          // Last-resort: try to serialize already-parsed CSSRules if the browser
+          // exposed them for this stylesheet (happens when CORS headers permit).
+          const sheet = [...document.styleSheets].find(s => s.href === link.href);
+          if (sheet) {
+            try { cssText = [...sheet.cssRules].map(r => r.cssText).join('\n'); }
+            catch (e) { /* still blocked */ }
+          }
         }
-        let cssText = await response.text();
+        if (!cssText) throw new Error('All fetch paths failed');
         console.log(`[SnapSite] Loaded stylesheet: ${link.href} (${cssText.length} chars)`);
         stylesheetsLoaded++;
 
@@ -2971,6 +3210,7 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
       } catch (e) {
         console.error('[SnapSite] FAILED to fetch stylesheet:', link.href, e.message);
         stylesheetsFailed++;
+        failedStylesheetUrls.add(link.href);
       }
     }
 
@@ -3429,34 +3669,50 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
     // These would cause CORS errors when opened from file://
     console.log('[SnapSite] Cleaning up CSS font references...');
 
-    // Find all @font-face rules and check if their URLs are embedded or available
-    combinedCSS = combinedCSS.replace(/@font-face\s*\{[^}]*\}/gi, (fontFaceRule) => {
-      // Check if this @font-face has embedded fonts (data: URLs)
-      if (fontFaceRule.includes('url("data:') || fontFaceRule.includes("url('data:") || fontFaceRule.includes('url(data:')) {
-        return fontFaceRule; // Keep it - font is embedded
-      }
+    // Find all @font-face rules and check if their URLs are embedded or available.
+    // Uses brace counting (not /\{[^}]*\}/) because multi-format src declarations
+    // can contain internal braces in local()/url() formats and the simple regex corrupts them.
+    combinedCSS = (function cleanFontFaces(input) {
+      const fontFacePattern = /@font-face\s*\{/gi;
+      let result = '';
+      let lastIndex = 0;
+      let match;
 
-      // Check if it has local() which works offline
-      if (fontFaceRule.includes('local(')) {
-        return fontFaceRule; // Keep it - uses local font
-      }
+      while ((match = fontFacePattern.exec(input)) !== null) {
+        const startIndex = match.index;
+        let braceCount = 1;
+        let i = fontFacePattern.lastIndex;
+        while (braceCount > 0 && i < input.length) {
+          const ch = input[i];
+          if (ch === '{') braceCount++;
+          else if (ch === '}') braceCount--;
+          i++;
+        }
+        if (braceCount !== 0) break;
 
-      // Check if it references assets/ folder (our downloaded fonts)
-      if (fontFaceRule.includes('url("assets/') || fontFaceRule.includes("url('assets/") || fontFaceRule.includes('url(assets/')) {
-        return fontFaceRule; // Keep it - references our assets folder
+        const fontFaceRule = input.substring(startIndex, i);
+        result += input.substring(lastIndex, startIndex);
+        result += processFontFaceRule(fontFaceRule);
+        lastIndex = i;
+        fontFacePattern.lastIndex = i;
       }
+      result += input.substring(lastIndex);
+      return result;
 
-      // Check for remaining http/https or root-relative URLs - these won't work offline
-      if (fontFaceRule.match(/url\(["']?(https?:\/\/|\/)/)) {
-        // Extract font-family name for the comment
-        const familyMatch = fontFaceRule.match(/font-family\s*:\s*["']?([^"';]+)["']?/i);
-        const fontFamily = familyMatch ? familyMatch[1] : 'unknown';
-        console.log(`[SnapSite] Removing @font-face for "${fontFamily}" - font not available offline`);
-        return `/* SnapSite: @font-face removed - font "${fontFamily}" not available offline */`;
+      function processFontFaceRule(fontFaceRule) {
+        if (/url\(\s*["']?data:/i.test(fontFaceRule)) return fontFaceRule;
+        if (/\blocal\(/i.test(fontFaceRule)) return fontFaceRule;
+        if (/url\(\s*["']?assets\//i.test(fontFaceRule)) return fontFaceRule;
+
+        if (/url\(\s*["']?(https?:\/\/|\/)/i.test(fontFaceRule)) {
+          const familyMatch = fontFaceRule.match(/font-family\s*:\s*["']?([^"';]+)["']?/i);
+          const fontFamily = familyMatch ? familyMatch[1] : 'unknown';
+          console.log(`[SnapSite] Removing @font-face for "${fontFamily}" - font not available offline`);
+          return `/* SnapSite: @font-face removed - font "${fontFamily}" not available offline */`;
+        }
+        return fontFaceRule;
       }
-
-      return fontFaceRule; // Keep others
-    });
+    })(combinedCSS);
 
     // Also remove any remaining broken url() references in CSS
     combinedCSS = combinedCSS.replace(/url\(["']?(\/[^"')]+\.(woff2?|ttf|otf|eot))["']?\)/gi, (match, path) => {
@@ -3464,6 +3720,37 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
     });
 
     // Step 6: Create final HTML with inline carousel script and animation support
+    // Fallback shim for animation-library scripts. Listens for <script> load
+    // errors in capture phase (so it fires before the browser gives up) and
+    // retries with the original CDN URL stashed in data-snapsite-original-src.
+    // This makes animations resilient to missing local assets when the page is
+    // viewed with network access.
+    const libraryFallbackShim = `
+      <script>
+        (function () {
+          var retried = new WeakSet();
+          document.addEventListener('error', function (e) {
+            var el = e.target;
+            if (!el || el.tagName !== 'SCRIPT') return;
+            if (retried.has(el)) return;
+            var fallback = el.getAttribute('data-snapsite-original-src');
+            if (!fallback || fallback === el.src) return;
+            retried.add(el);
+            console.warn('[SnapSite] Local library failed, falling back to CDN:', fallback);
+            var replacement = document.createElement('script');
+            for (var i = 0; i < el.attributes.length; i++) {
+              var a = el.attributes[i];
+              if (a.name === 'src') continue;
+              replacement.setAttribute(a.name, a.value);
+            }
+            replacement.src = fallback;
+            el.parentNode.insertBefore(replacement, el);
+            el.parentNode.removeChild(el);
+          }, true);
+        })();
+      </script>
+    `;
+
     const carouselScript = `
       <script>
         // Enhanced page restoration with animation support
@@ -3524,6 +3811,10 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
       '</head>',
       `<style>\n${combinedCSS}\n</style>\n${carouselScript}\n</head>`
     );
+
+    // Inject library fallback shim as the first thing inside <head> so its
+    // error listener is installed before any library <script src> is parsed.
+    finalHtml = finalHtml.replace(/<head(\s[^>]*)?>/i, (match) => `${match}\n${libraryFallbackShim}`);
 
     // Ensure UTF-8 charset meta tag is present at the very beginning of <head>
     // This prevents encoding issues when the HTML file is opened offline
@@ -3614,12 +3905,24 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
 
     console.log(`[SnapSite] Second pass replaced ${secondPassReplacements} image URLs`);
 
-    // Remove original <link rel="stylesheet"> tags since CSS is now inlined
-    // This prevents the browser from trying to load external CSS files that don't exist offline
-    console.log('[SnapSite] Removing external stylesheet links (CSS is inlined)...');
-    const linkTagsRemoved = (finalHtml.match(/<link[^>]*rel=["']stylesheet["'][^>]*>/gi) || []).length;
-    finalHtml = finalHtml.replace(/<link[^>]*rel=["']stylesheet["'][^>]*>/gi, '<!-- SnapSite: stylesheet inlined -->');
-    console.log(`[SnapSite] Removed ${linkTagsRemoved} external stylesheet link tags`);
+    // Remove original <link rel="stylesheet"> tags for stylesheets we successfully
+    // inlined. Stylesheets that FAILED to fetch keep their original <link> tag so the
+    // page can still load them from the network when viewed online (better than a
+    // totally-unstyled page when the ZIP is lossy).
+    console.log('[SnapSite] Removing inlined stylesheet links, preserving failed ones...');
+    let linkTagsRemoved = 0;
+    let linkTagsPreserved = 0;
+    finalHtml = finalHtml.replace(/<link[^>]*rel=["']stylesheet["'][^>]*>/gi, (tag) => {
+      const hrefMatch = tag.match(/href\s*=\s*["']([^"']+)["']/i);
+      const href = hrefMatch ? hrefMatch[1] : '';
+      if (href && failedStylesheetUrls.has(href)) {
+        linkTagsPreserved++;
+        return `<!-- SnapSite: could not inline, keeping network fallback -->\n${tag}`;
+      }
+      linkTagsRemoved++;
+      return '<!-- SnapSite: stylesheet inlined -->';
+    });
+    console.log(`[SnapSite] Removed ${linkTagsRemoved} inlined link tags, preserved ${linkTagsPreserved} for network fallback`);
 
     // Also remove preload links for stylesheets
     finalHtml = finalHtml.replace(/<link[^>]*rel=["']preload["'][^>]*as=["']style["'][^>]*>/gi, '<!-- SnapSite: preload removed -->');
@@ -3654,9 +3957,12 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
     // Scripts are kept as-is, URLs updated to local paths where downloaded
     console.log('[SnapSite] Keeping all scripts (security restrictions disabled)...');
 
-    // Update script src URLs to local paths if we downloaded them
+    // Update script src URLs to local paths if we downloaded them.
+    // Covers both plain scripts and animation-library scripts (tagged separately
+    // for priority download + offline replay).
     for (const [url, data] of downloadedAssets) {
-      if (data.type === 'script' && data.filename) {
+      const isScriptLike = data.type === 'script' || data.type === 'animation-library';
+      if (isScriptLike && data.filename) {
         try {
           const urlObj = new URL(url);
           const patterns = [url, urlObj.pathname, urlObj.pathname.replace(/^\//, '')];
@@ -3674,6 +3980,39 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
     // ==================== CRAWL MODE BRANCH (v2.0) ====================
     if (isCrawlMode) {
       console.log('[SnapSite] Crawl mode: Sending page data to background...');
+
+      // Register newly-downloaded large assets with the background so later pages
+      // in the crawl can dedupe against them, and so they end up in the final
+      // assets/ folder of the crawl ZIP.
+      let registered = 0;
+      for (const [url, data] of downloadedAssets) {
+        if (!data.blob) continue;
+        if (data.crawlReused) continue;
+        if (url.startsWith('canvas-') || url.startsWith('data:')) continue;
+        if (data.blob.size < EMBED_THRESHOLD) continue; // small ones are inlined in HTML
+
+        try {
+          const assetB64 = data.base64 || await blobToBase64(data.blob);
+          const base64Only = typeof assetB64 === 'string' && assetB64.startsWith('data:')
+            ? assetB64.substring(assetB64.indexOf(',') + 1)
+            : assetB64;
+          const hash = data.hash || await hashBlob(data.blob);
+          browserAPI.runtime.sendMessage({
+            type: 'ASSET_REGISTER',
+            url,
+            hash,
+            data: {
+              filename: data.filename,
+              base64: base64Only,
+              mimeType: data.blob.type
+            }
+          });
+          registered++;
+        } catch (e) {
+          console.warn('[SnapSite] Failed to register crawl asset:', url, e?.message);
+        }
+      }
+      if (registered > 0) console.log(`[SnapSite] Registered ${registered} assets with crawl manifest`);
 
       // Extract links for crawl
       const links = extractSameDomainLinks(crawlBaseDomain);
@@ -3701,6 +4040,38 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
       return;
     }
 
+    // Single-file HTML export short-circuits ZIP generation. EMBED_THRESHOLD
+    // was already forced to Infinity for this mode, so every asset is inlined
+    // and finalHtml is fully self-contained.
+    if (exportMode === 'singleHtml') {
+      console.log('[SnapSite] Single-file HTML export mode');
+      browserAPI.runtime.sendMessage({
+        type: 'CAPTURE_STATUS',
+        status: 'Saving single-file HTML...',
+        phase: 'saving'
+      });
+
+      const htmlBlob = new Blob([finalHtml], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(htmlBlob);
+      const hostname = window.location.hostname.replace(/[^a-z0-9]/gi, '-');
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
+      const filename = `${hostname}-${timestamp}.html`;
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+      browserAPI.runtime.sendMessage({ type: 'CAPTURE_STATUS', status: 'Capture completed!' });
+      browserAPI.runtime.sendMessage({ type: 'CAPTURE_COMPLETE' });
+      console.log('[SnapSite] HTML saved as:', filename);
+      return;
+    }
+
     // Step 7: Create ZIP file (single-page mode only)
     console.log('[SnapSite] Creating ZIP file...');
     const zip = new JSZip();
@@ -3719,6 +4090,8 @@ const crawlBaseDomain = window.__SNAPSITE_CRAWL_DOMAIN__ || null;
 
     // Add readme file
     const animLibsList = Object.entries(animationLibraries).filter(([k, v]) => v).map(([k]) => k);
+    const capturedLibUrls = [...detectedLibraries];
+    const activeLibsFromGlobals = Object.entries(globalLibraryFlags).filter(([_, v]) => v).map(([k]) => k);
     const readme = `# Captured Page Information
 
 URL: ${window.location.href}
@@ -3751,6 +4124,9 @@ SnapSite Version: 2.1.0
 - **Focus states captured**: ${interactionStates.focus.length} rules (use .gi-focus-state class)
 - **Active states captured**: ${interactionStates.active.length} rules (use .gi-active-state class)
 - **Animation libraries detected**: ${animLibsList.length > 0 ? animLibsList.join(', ') : 'None'}
+- **Animation libraries via globals**: ${activeLibsFromGlobals.length > 0 ? activeLibsFromGlobals.join(', ') : 'None'}
+- **Library scripts downloaded for offline replay**: ${capturedLibUrls.length}
+${capturedLibUrls.length > 0 ? capturedLibUrls.map(u => `  - ${u}`).join('\n') : ''}
 - **Animated canvases**: ${canvasFramesData.filter(c => c.isAnimated).length} of ${canvasFramesData.length}
 
 ## CSS-in-JS Support (v2.0)
@@ -3794,7 +4170,8 @@ SnapSite Version: 2.1.0
     console.log('[SnapSite] Generating ZIP...');
     browserAPI.runtime.sendMessage({
       type: 'CAPTURE_STATUS',
-      status: 'Generating ZIP file...'
+      status: 'Generating ZIP file...',
+      phase: 'zipping'
     });
 
     const zipBlob = await zip.generateAsync({

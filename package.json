@@ -18,5 +18,8 @@
   "bugs": {
     "url": "https://github.com/vikast908/SnapSite/issues"
   },
-  "homepage": "https://github.com/vikast908/SnapSite#readme"
+  "homepage": "https://github.com/vikast908/SnapSite#readme",
+  "devDependencies": {
+    "puppeteer": "^24.34.0"
+  }
 }
