@@ -2704,7 +2704,7 @@ const CONFIG = Object.assign({
     }
 
     // Pass 1: single-URL attributes (src, href, poster, data-*)
-    const ATTR_URL_RE = /((?<![\w-])(?:src|href|poster|data-src|data-lazy|data-original|data-url|data-image|data-bg|data-background)\s*=\s*)(["'])([^"']+)\2/gi;
+    const ATTR_URL_RE = /((?<![\w-])(?:src|href|poster|data-(?!snapsite-|gi-)[\w-]+)\s*=\s*)(["'])([^"']+)\2/gi;
     modifiedHtml = modifiedHtml.replace(ATTR_URL_RE, (match, lead, quote, value) => {
       const rep = urlMap.get(value);
       return rep ? `${lead}${quote}${rep}${quote}` : match;
