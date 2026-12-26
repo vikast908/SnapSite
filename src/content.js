@@ -2452,14 +2452,15 @@ const CONFIG = Object.assign({
 
       let lastProgressUpdate = Date.now();
       let skippedCount = 0;
-      let downloadedBytes = 0;
+      const maxBytes = CONFIG.maxZipMB * 1024 * 1024;
+      let downloadedBytes = document.documentElement.outerHTML.length;
 
       // Helper to wrap download with overall timeout
       async function downloadWithTimeout(url, info) {
         // Skip tracking URLs immediately
         const isVideo = info?.type === 'video' || /\.(mp4|webm|mov|m4v|ogv)(\?|$)/i.test(url);
         const outOfBudget = Date.now() - CAPTURE_START_TIME > CONFIG.maxMillis ||
-          downloadedBytes > CONFIG.maxZipMB * 1024 * 1024;
+          downloadedBytes >= maxBytes;
         if (shouldSkipUrl(url) || outOfBudget || (CONFIG.skipVideo && isVideo)) {
           skippedCount++;
           return null;
@@ -2497,8 +2498,10 @@ const CONFIG = Object.assign({
           if (blob?.type.startsWith('text/html')) {
             blob = new Blob([SnapSiteSanitize.sanitizeHtml(await blob.text(), CONFIG)], { type: blob.type });
           }
-          if (blob) {
-            downloadedBytes += blob.size;
+          // Embedded files grow by a third as base64.
+          const savedBytes = blob ? (blob.size < EMBED_THRESHOLD ? Math.ceil(blob.size / 3) * 4 : blob.size) : 0;
+          if (blob && downloadedBytes + savedBytes <= maxBytes) {
+            downloadedBytes += savedBytes;
             try {
               // Only compute hash for larger files (deduplication benefit)
               // Skip hash for small files to save CPU

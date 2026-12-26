@@ -48,6 +48,7 @@ const crawlState = {
   assetUrlToHash: new Map(), // url -> hash mapping
   baseDomain: null,
   denylist: [],
+  bytes: 0,               // size of the pages and shared assets so far
   maxPages: 100,
   currentTabId: null,
   startTime: null,
@@ -79,6 +80,7 @@ function resetCrawlState() {
   crawlState.assets.clear();
   crawlState.assetUrlToHash.clear();
   crawlState.baseDomain = null;
+  crawlState.bytes = 0;
   crawlState.currentTabId = null;
   crawlState.startTime = null;
   crawlState.pageCount = 0;
@@ -509,6 +511,7 @@ async function waitForPageLoad(tabId, timeoutMs = 30000) {
 async function injectCrawlScripts(tabId, baseDomain) {
   try {
     const config = await getEffectiveConfig();
+    config.maxZipMB = Math.max(0, config.maxZipMB - crawlState.bytes / (1024 * 1024));
 
     // Pass the set of URLs already downloaded on prior pages so content.js
     // can skip re-downloading shared assets (logos, CSS, fonts, bundles).
@@ -562,6 +565,14 @@ async function injectCrawlScripts(tabId, baseDomain) {
 async function handlePageCaptured(pageData, links, sender) {
   if (!crawlState.isRunning) return;
 
+  const { maxZipMB } = await getEffectiveConfig();
+  crawlState.bytes += pageData.html.length;
+  if (crawlState.bytes > maxZipMB * 1024 * 1024) {
+    console.warn('[SnapSite BG] Size limit reached, finishing without this page');
+    await finishCrawl();
+    return;
+  }
+
   console.log('[SnapSite BG] Page captured:', pageData.url, 'with', links?.length || 0, 'links');
 
   // Stream the page HTML to chrome.storage.local so the service worker doesn't
@@ -613,6 +624,7 @@ function handleAssetRegister(url, hash, data, sendResponse) {
   if (hash && !crawlState.assets.has(hash)) {
     // Blobs can't cross runtime.sendMessage boundaries; content.js sends base64
     // and we reconstruct the blob at ZIP-generation time.
+    crawlState.bytes += (data.base64?.length || 0) * 0.75;
     crawlState.assets.set(hash, {
       filename: data.filename,
       base64: data.base64 || null,
