@@ -1,112 +1,133 @@
 <!DOCTYPE html>
-<html data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="utf-8">
+  <title>SnapSite</title>
   <script src="theme.js"></script>
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <!-- Header -->
-  <div class="popup-header">
-    <div class="brand">
-      <svg class="logo" viewBox="0 0 512 512" width="24" height="24">
-        <rect x="16" y="16" width="480" height="480" rx="96" fill="#14B8A6" stroke="none"/>
-        <path d="M96 160 V120 Q96 96 120 96 H160" stroke="white" stroke-width="20" stroke-linecap="round" fill="none"/>
-        <path d="M416 160 V120 Q416 96 392 96 H352" stroke="white" stroke-width="20" stroke-linecap="round" fill="none"/>
-        <path d="M96 352 V392 Q96 416 120 416 H160" stroke="white" stroke-width="20" stroke-linecap="round" fill="none"/>
-        <path d="M416 352 V392 Q416 416 392 416 H352" stroke="white" stroke-width="20" stroke-linecap="round" fill="none"/>
-        <rect x="156" y="136" width="200" height="240" rx="24" fill="white" stroke="none"/>
-        <circle cx="186" cy="166" r="8" fill="#FF5F57" stroke="none"/>
-        <circle cx="210" cy="166" r="8" fill="#FFBD2E" stroke="none"/>
-        <circle cx="234" cy="166" r="8" fill="#28C840" stroke="none"/>
-        <g transform="translate(256, 360)">
-          <path d="M0 -48 V-12" stroke="white" stroke-width="12" stroke-linecap="round" fill="none"/>
-          <path d="M-18 -28 L0 -8 L18 -28" stroke="white" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-          <rect x="-32" y="0" width="64" height="10" rx="5" fill="white" stroke="none"/>
-        </g>
-      </svg>
-      <span class="brand-name">SnapSite</span>
+  <header class="sea">
+    <div class="bar">
+      <div class="brand">
+        <img src="../assets/icons/48.png" width="24" height="24" alt="">
+        <span>SnapSite</span>
+      </div>
+      <button id="openOptions" class="settings" type="button" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/>
+        </svg>
+      </button>
     </div>
-    <a href="#" id="openOptionsLink" class="icon-btn" title="Settings">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/>
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09c0 .67.39 1.27 1 1.51.6.24 1.28.11 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06c-.44.54-.57 1.22-.33 1.82.24.61.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.67 0-1.27.39-1.51 1z"/>
+    <h1 id="title"></h1>
+    <p id="host" class="host"></p>
+  </header>
+
+  <main>
+    <!-- Ready -->
+    <form id="ready" class="view" hidden>
+      <div class="segments" role="radiogroup" aria-label="What to save">
+        <label><input type="radio" name="mode" value="page" checked><span>This page</span></label>
+        <label><input type="radio" name="mode" value="site"><span>Whole site</span></label>
+      </div>
+
+      <fieldset id="pageOptions" class="choices">
+        <legend>Save as</legend>
+        <label class="choice">
+          <input type="radio" name="format" value="zip" checked>
+          <span><strong>ZIP folder</strong><span class="hint">The page, with its files in a folder</span></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="format" value="singleHtml">
+          <span><strong>One HTML file</strong><span class="hint">Everything inside. Easier to share, but larger</span></span>
+        </label>
+      </fieldset>
+
+      <div id="siteOptions" class="stack" hidden>
+        <label class="row">
+          <span><strong>Maximum pages</strong><span class="hint">Up to 1,000</span></span>
+          <input id="maxPages" class="field short" type="number" value="50" min="1" max="1000" required>
+        </label>
+        <details>
+          <summary>Choose which pages</summary>
+          <div class="stack">
+            <label>Only these paths<input id="include" class="field" type="text" placeholder="/docs/*, /blog/*" spellcheck="false"></label>
+            <label>Skip these paths<input id="exclude" class="field" type="text" placeholder="/tags/*" spellcheck="false"></label>
+            <label class="row">
+              <span>Follow the site’s robots.txt</span>
+              <input id="respectRobots" class="switch" type="checkbox" role="switch" checked>
+            </label>
+          </div>
+        </details>
+      </div>
+
+      <label class="row redact">
+        <span><strong>Redact sensitive text</strong><span class="hint">Hides emails, card numbers and form entries</span></span>
+        <input id="redact" class="switch" type="checkbox" role="switch">
+      </label>
+
+      <button id="start" class="button primary" type="submit">Save page</button>
+    </form>
+
+    <!-- Working -->
+    <section id="working" class="view" hidden>
+      <div>
+        <h2 id="workTitle" role="status"></h2>
+        <p id="workDetail" class="hint"></p>
+      </div>
+      <ol id="stops" class="route">
+        <li data-phase="scrolling">Load</li>
+        <li data-phase="collecting">Copy</li>
+        <li data-phase="downloading">Download</li>
+        <li data-phase="saving">Save</li>
+      </ol>
+      <div id="bar" class="track" role="progressbar" aria-label="Pages saved" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+      <dl class="tally" id="workTally"></dl>
+      <div class="actions">
+        <button id="stop" class="button" type="button">Stop</button>
+        <span id="elapsed" class="hint"></span>
+      </div>
+      <p id="workNote" class="hint"></p>
+    </section>
+
+    <!-- A crawl that is paused, or finished but not yet saved to a file -->
+    <section id="paused" class="view" hidden>
+      <div>
+        <h2 id="pausedTitle" role="status"></h2>
+        <p id="pausedDetail" class="hint"></p>
+        <p id="pausedProblem" class="problem" role="alert"></p>
+      </div>
+      <dl class="tally" id="pausedTally"></dl>
+      <div id="pausedActions" class="actions column">
+        <button id="resume" class="button primary" type="button">Resume</button>
+        <button id="finish" class="button" type="button"></button>
+        <button id="discard" class="button danger" type="button">Delete crawl</button>
+      </div>
+      <div id="confirmDiscard" class="confirm" role="alertdialog" aria-labelledby="confirmText" hidden>
+        <p id="confirmText"></p>
+        <div class="actions">
+          <button id="discardYes" class="button danger" type="button">Delete</button>
+          <button id="discardNo" class="button" type="button">Keep</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Finished, failed, or not possible here -->
+    <section id="result" class="view" hidden>
+      <svg class="mark" viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path class="good" d="m5 12.5 4.5 4.5L19 7.5"/><path class="bad" d="M12 6v7m0 4.5v.01"/>
       </svg>
-    </a>
-  </div>
-
-  <!-- Mode Selector - Segmented Control -->
-  <div class="mode-selector">
-    <button id="singleModeBtn" class="mode-btn selected" aria-pressed="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-        <polyline points="14 2 14 8 20 8"/>
-      </svg>
-      <span>Single Page</span>
-    </button>
-    <button id="crawlModeBtn" class="mode-btn" aria-pressed="false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-      </svg>
-      <span>Crawl Site</span>
-    </button>
-  </div>
-
-  <!-- Single-page export options -->
-  <div id="singleOptions" class="crawl-options">
-    <label>
-      <span>Export as:</span>
-      <select id="exportMode">
-        <option value="zip" selected>ZIP (HTML + assets folder)</option>
-        <option value="singleHtml">Single-file HTML (everything inlined)</option>
-      </select>
-    </label>
-  </div>
-
-  <!-- Crawl Options -->
-  <div id="crawlOptions" class="crawl-options hidden">
-    <label>
-      <span>Maximum pages</span>
-      <input type="number" id="maxPages" value="50" min="1" max="1000">
-    </label>
-    <label class="stacked">
-      <span>Only these paths (optional)</span>
-      <input type="text" id="include" placeholder="/docs/*, /blog/*">
-    </label>
-    <label class="stacked">
-      <span>Skip these paths (optional)</span>
-      <input type="text" id="exclude" placeholder="/tags/*">
-    </label>
-    <label>
-      <span>Follow the site's robots.txt</span>
-      <input type="checkbox" id="respectRobots" checked>
-    </label>
-  </div>
-
-  <button id="startBtn" class="action-btn primary">Capture page</button>
-  <button id="stopBtn" class="action-btn danger hidden">Stop capture</button>
-  <div id="pausedActions" class="paused-actions hidden">
-    <button id="resumeBtn" class="action-btn primary">Resume crawl</button>
-    <button id="finishBtn" class="action-btn secondary">Save pages so far</button>
-    <button id="discardBtn" class="action-btn secondary">Delete</button>
-  </div>
-
-  <!-- Status -->
-  <div class="status-text" id="status">Ready</div>
-
-  <!-- Progress -->
-  <div class="progress-container">
-    <div class="progress-bar">
-      <div id="bar" class="bar"></div>
-    </div>
-    <div class="progress-meta">
-      <span id="countMeta"></span>
-      <span id="elapsedMeta"></span>
-      <span id="pct" class="pct">0%</span>
-    </div>
-  </div>
+      <div>
+        <h2 id="resultTitle" role="status"></h2>
+        <p id="resultDetail" class="hint"></p>
+      </div>
+      <div class="actions column">
+        <button id="openDownloads" class="button primary" type="button">Open downloads folder</button>
+        <button id="again" class="button" type="button"></button>
+      </div>
+    </section>
+  </main>
 
   <script src="popup.js"></script>
 </body>

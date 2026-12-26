@@ -1,142 +1,91 @@
 import { defaults } from './defaults.js';
 
-// Options page for SnapSite
-const browserAPI = typeof browser !== 'undefined' ? browser : chrome;
-console.log('[SnapSite Options] Initializing');
-
-// DOM elements
-const els = {
-  maxMillis: document.getElementById('maxMillis'),
-  maxAssets: document.getElementById('maxAssets'),
-  maxZipMB: document.getElementById('maxZipMB'),
-  concurrency: document.getElementById('concurrency'),
-  denylist: document.getElementById('denylist'),
-  redact: document.getElementById('redact'),
-  skipVideo: document.getElementById('skipVideo'),
-  interactive: document.getElementById('interactive'),
-  saveBtn: document.getElementById('saveBtn'),
-  saved: document.getElementById('saved'),
-  presetSocial: document.getElementById('presetSocial'),
-  presetSearch: document.getElementById('presetSearch'),
-  themeToggle: document.getElementById('themeToggle'),
-  themeIcon: document.getElementById('themeIcon'),
-  themeLabel: document.getElementById('themeLabel')
-};
-
-// Theme management
-function updateThemeUI(theme) {
-  const sunIcon = `<circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>`;
-  const moonIcon = `<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>`;
-
-  if (els.themeIcon) {
-    els.themeIcon.innerHTML = theme === 'dark' ? moonIcon : sunIcon;
-  }
-  if (els.themeLabel) {
-    els.themeLabel.textContent = theme === 'dark' ? 'Dark' : 'Light';
-  }
-}
-
-window.snapsiteTheme.ready.then(() => updateThemeUI(window.snapsiteTheme.current()));
-
-els.themeToggle?.addEventListener('click', async () => {
-  await window.snapsiteTheme.toggle();
-  updateThemeUI(window.snapsiteTheme.current());
-});
-
-// Load settings
-async function loadSettings() {
-  const result = await browserAPI.storage.sync.get(['snapsiteOptions']);
-  const opts = result.snapsiteOptions || {};
-
-  // Number inputs (convert ms to seconds for display)
-  if (els.maxMillis) els.maxMillis.value = Math.floor((opts.maxMillis ?? defaults.maxMillis) / 1000);
-  if (els.maxAssets) els.maxAssets.value = opts.maxAssets ?? defaults.maxAssets;
-  if (els.maxZipMB) els.maxZipMB.value = opts.maxZipMB ?? defaults.maxZipMB;
-  if (els.concurrency) els.concurrency.value = opts.concurrency ?? defaults.concurrency;
-
-  // Checkboxes
-  if (els.redact) els.redact.checked = opts.redact ?? defaults.redact;
-  if (els.skipVideo) els.skipVideo.checked = opts.skipVideo ?? defaults.skipVideo;
-  if (els.interactive) els.interactive.checked = opts.interactive ?? defaults.interactive;
-
-  // Denylist
-  const denylist = opts.denylist ?? defaults.denylist;
-  if (els.denylist) els.denylist.value = Array.isArray(denylist) ? denylist.join('\n') : '';
-
-  console.log('[SnapSite Options] Loaded');
-}
-
-// Save settings
-async function saveSettings() {
-  const denylistLines = (els.denylist?.value || '')
-    .split('\n')
-    .map(line => line.trim())
-    .filter(line => line.length > 0);
-
-  const getNum = (el, def, mult = 1) => {
-    const v = Number(el?.value);
-    return (Number.isFinite(v) && v > 0) ? v * mult : def;
-  };
-
-  const options = {
-    maxMillis: getNum(els.maxMillis, defaults.maxMillis, 1000),
-    maxAssets: getNum(els.maxAssets, defaults.maxAssets),
-    maxZipMB: getNum(els.maxZipMB, defaults.maxZipMB),
-    concurrency: getNum(els.concurrency, defaults.concurrency),
-    redact: els.redact?.checked ?? defaults.redact,
-    skipVideo: els.skipVideo?.checked ?? defaults.skipVideo,
-    interactive: els.interactive?.checked ?? defaults.interactive,
-    denylist: denylistLines
-  };
-
-  await browserAPI.storage.sync.set({ snapsiteOptions: options });
-  console.log('[SnapSite Options] Saved');
-  if (els.saved) {
-    els.saved.classList.add('show');
-    setTimeout(() => els.saved.classList.remove('show'), 2000);
-  }
-}
-
-// Preset patterns
-const presets = {
-  social: [
+const api = typeof browser !== 'undefined' ? browser : chrome;
+const $ = (id) => document.getElementById(id);
+const SWITCHES = ['redact', 'interactive', 'skipVideo'];
+const NUMBERS = { maxMillis: 1000, maxZipMB: 1, maxAssets: 1, concurrency: 1 }; // stored value per unit shown
+const PRESETS = {
+  presetSocial: [
     'https?://([^/]+\\.)?(twitter\\.com|x\\.com)/',
     'https?://([^/]+\\.)?(facebook\\.com|instagram\\.com|tiktok\\.com)/',
     'https?://([^/]+\\.)?reddit\\.com/',
-    'https?://([^/]+\\.)?linkedin\\.com/feed'
+    'https?://([^/]+\\.)?linkedin\\.com/feed',
   ],
-  search: [
+  presetSearch: [
     'https?://(www\\.)?google\\.[^/]+/search',
     'https?://(www\\.)?bing\\.com/search',
-    'https?://(www\\.)?duckduckgo\\.com/'
-  ]
+    'https?://(www\\.)?duckduckgo\\.com/',
+  ],
 };
+const INTERACTIVE_HINT = $('interactiveHint').textContent;
 
-function addPreset(patterns) {
-  const current = (els.denylist?.value || '')
-    .split('\n')
-    .map(l => l.trim())
-    .filter(l => l.length > 0);
-
-  const unique = [...new Set([...current, ...patterns])];
-  if (els.denylist) els.denylist.value = unique.join('\n');
+let hideSaved;
+function announce(text) {
+  $('saved').textContent = text;
+  $('saved').classList.add('show');
+  clearTimeout(hideSaved);
+  hideSaved = setTimeout(() => $('saved').classList.remove('show'), 1800);
 }
 
-// Event listeners
-if (els.saveBtn) {
-  els.saveBtn.addEventListener('click', (e) => {
-    e.preventDefault();
-    saveSettings();
+// One change at a time, so that quick changes do not overwrite each other.
+let saving = Promise.resolve();
+function save(patch) {
+  saving = saving.then(async () => {
+    const { snapsiteOptions = {} } = await api.storage.sync.get(['snapsiteOptions']);
+    await api.storage.sync.set({ snapsiteOptions: { ...snapsiteOptions, ...patch } });
+    announce('Saved');
+  }).catch((error) => announce(`Not saved: ${error.message}`));
+  return saving;
+}
+
+function setProblem(id, text) {
+  $(`${id}Problem`).textContent = text;
+  $(id).setAttribute('aria-invalid', String(Boolean(text)));
+}
+
+// Redacted pages never keep scripts, which could hold what was redacted.
+function updateInteractive() {
+  $('interactive').disabled = $('redact').checked;
+  $('interactiveHint').textContent = $('redact').checked ? 'Not available while redaction is on, because scripts can contain sensitive text.' : INTERACTIVE_HINT;
+}
+
+function saveNumber(id) {
+  const { value, min, max } = $(id);
+  const number = Number(value);
+  const valid = value !== '' && Number.isInteger(number) && number >= Number(min) && number <= Number(max);
+  setProblem(id, valid ? '' : `Enter a whole number from ${Number(min).toLocaleString()} to ${Number(max).toLocaleString()}.`);
+  if (valid) save({ [id]: number * NUMBERS[id] });
+}
+
+const lines = () => $('denylist').value.split('\n').map((line) => line.trim());
+
+function savePatterns() {
+  const bad = lines().findIndex((line) => {
+    try { return !new RegExp(line); } catch { return true; }
+  });
+  setProblem('denylist', bad < 0 ? '' : `Line ${bad + 1} is not a valid regular expression, so your changes are not saved yet.`);
+  if (bad < 0) save({ denylist: lines().filter(Boolean) });
+}
+
+for (const id of SWITCHES) $(id).addEventListener('change', () => { updateInteractive(); save({ [id]: $(id).checked }); });
+for (const id of Object.keys(NUMBERS)) $(id).addEventListener('change', () => saveNumber(id));
+$('denylist').addEventListener('change', savePatterns);
+for (const [id, patterns] of Object.entries(PRESETS)) {
+  $(id).addEventListener('click', () => {
+    $('denylist').value = [...new Set([...lines().filter(Boolean), ...patterns])].join('\n');
+    savePatterns();
   });
 }
-
-if (els.presetSocial) {
-  els.presetSocial.addEventListener('click', () => addPreset(presets.social));
+for (const input of document.querySelectorAll('[name="theme"]')) {
+  input.addEventListener('change', () => window.snapsiteTheme.set(input.value).then(() => announce('Saved'), (error) => announce(`Not saved: ${error.message}`)));
 }
 
-if (els.presetSearch) {
-  els.presetSearch.addEventListener('click', () => addPreset(presets.search));
-}
-
-// Initialize
-loadSettings();
+const { snapsiteOptions = {} } = await api.storage.sync.get(['snapsiteOptions']);
+const options = { ...defaults, ...snapsiteOptions };
+for (const id of SWITCHES) $(id).checked = options[id];
+for (const [id, unit] of Object.entries(NUMBERS)) $(id).value = Math.round(options[id] / unit);
+$('denylist').value = options.denylist.join('\n');
+$('version').textContent = api.runtime.getManifest().version;
+updateInteractive();
+await window.snapsiteTheme.ready;
+document.querySelector(`[name="theme"][value="${window.snapsiteTheme.current()}"]`).checked = true;

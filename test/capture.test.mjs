@@ -79,14 +79,31 @@ test('skip videos is honoured', async () => {
   assert.ok(!Object.keys(files).some((f) => f.endsWith('.mp4')));
 });
 
-test('settings page saves options where captures read them', async () => {
+test('settings page saves valid changes at once and explains invalid ones', async () => {
   const page = await ext.browser.newPage();
-  await page.goto((await ext.optionsUrl()));
+  const stored = () => page.evaluate(async () => (await chrome.storage.sync.get('snapsiteOptions')).snapsiteOptions ?? {});
+  const change = async (id, value) => {
+    await page.$eval(id, (el, v) => { el.value = v; el.dispatchEvent(new Event('change')); }, value);
+    await new Promise((r) => setTimeout(r, 150));
+  };
+  await ext.setOptions({});
+  await page.goto(ext.optionsUrl(), { waitUntil: 'networkidle0' });
   await page.click('label[for="redact"]');
-  await page.click('#saveBtn');
   await page.waitForSelector('#saved.show');
-  const saved = await page.evaluate(() => chrome.storage.sync.get('snapsiteOptions'));
-  assert.equal(saved.snapsiteOptions.redact, true);
+  assert.equal((await stored()).redact, true);
+  assert.ok(await page.$eval('#interactive', (el) => el.disabled));
+
+  await change('#maxMillis', '30');
+  await change('#maxMillis', '5');
+  assert.equal((await stored()).maxMillis, 30_000);
+  assert.match(await page.$eval('#maxMillisProblem', (el) => el.textContent), /10 to 600/);
+
+  await change('#denylist', 'example\\.com\n(');
+  assert.equal((await stored()).denylist, undefined);
+  assert.match(await page.$eval('#denylistProblem', (el) => el.textContent), /Line 2/);
+  await change('#denylist', 'example\\.com');
+  assert.deepEqual((await stored()).denylist, ['example\\.com']);
+  assert.equal((await stored()).redact, true);
   await page.close();
 });
 
@@ -114,13 +131,13 @@ test('stylesheet images and mixed srcset values survive', async () => {
 test('redaction covers frames, rich text and archive metadata', async () => {
   const page = await open('/review.html?invite=kim%40example.com', { redact: true });
   await page.evaluate(() => {
-    document.body.insertAdjacentHTML('beforeend', '<video src="clip.mp4"><track default src="data:text/vtt,WEBVTT%0A%0A00:00.000 --> 00:01.000%0AINLINE-CUE tom@example.com"></video>');
+    document.body.insertAdjacentHTML('beforeend', '<p>Call +1 415 555 0199.</p><video src="clip.mp4"><track default src="data:text/vtt,WEBVTT%0A%0A00:00.000 --> 00:01.000%0AINLINE-CUE tom@example.com"></video>');
   });
   const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
   let all = Object.values(files).map(String).join('\n');
   all += [...all.matchAll(/data:text\/html[^,]*;base64,([A-Za-z0-9+/=]+)/g)].map(([, data]) => Buffer.from(data, 'base64').toString()).join('\n');
   for (const secret of ['jane@example.com', 'inner@example.com', 'my private note', 'FRAME-SECRET-1', 'FRAME-SECRET-2',
-    'tom@example.com', 'tom%40example.com', 'kim%40example.com', 'sam%40example.com', 'pat@example.com', '0a1b2c3d4e5f60718293a4b5c6d7e8f9', '+14155550100']) assert.ok(!all.includes(secret), secret);
+    '555 0199', 'tom@example.com', 'tom%40example.com', 'kim%40example.com', 'sam%40example.com', 'pat@example.com', '0a1b2c3d4e5f60718293a4b5c6d7e8f9', '+14155550100']) assert.ok(!all.includes(secret), secret);
   assert.doesNotMatch(all, /<option[^>]* selected|<input[^>]* checked/);
   assert.match(all, /INLINE-CUE/);
   assert.match(all, /review2\.html\?token=\[redacted\]/);

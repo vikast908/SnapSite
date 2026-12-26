@@ -1,393 +1,124 @@
-/* SnapSite Popup Styles */
+body { width: 360px; }
 
-*, *::before, *::after {
-  box-sizing: border-box;
-}
+header { padding: 12px 16px 16px; }
+.bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 
-body {
-  width: 320px;
-  padding: 16px;
-  margin: 0;
-  background: var(--ui-bg);
-  color: var(--ui-text);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 13px;
-  line-height: 1.4;
-}
-
-/* Header */
-.popup-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--ui-stroke);
-}
-
-.popup-header .brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-}
-
-.popup-header .logo {
-  width: 24px;
-  height: 24px;
-}
-
-.popup-header .brand-name {
-  font-weight: 600;
-  font-size: 15px;
-  color: var(--ui-text);
-}
-
-.popup-header .icon-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--ui-stroke);
-  border-radius: 8px;
-  background: var(--ui-muted-surface);
-  color: var(--ui-text);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.popup-header .icon-btn:hover {
-  background: var(--ui-surface);
-  border-color: var(--ui-accent);
-}
-
-.popup-header .icon-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--ui-accent);
-}
-
-.popup-header .icon-btn svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* Mode Selector - Segmented Control */
-.mode-selector {
-  display: flex;
-  background: var(--ui-muted-surface);
-  border: 1px solid var(--ui-stroke);
-  border-radius: 8px;
-  padding: 3px;
-  margin-bottom: 12px;
-}
-
-.mode-selector .mode-btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 8px 12px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ui-subtle);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.mode-selector .mode-btn:hover {
-  color: var(--ui-text);
-  background: rgba(20, 184, 166, 0.08);
-}
-
-.mode-selector .mode-btn.selected {
-  background: rgba(20, 184, 166, 0.15);
-  color: #2DD4BF;
-  border: 1px solid rgba(20, 184, 166, 0.4);
-}
-
-.mode-selector .mode-btn.selected:hover {
-  background: rgba(20, 184, 166, 0.2);
-}
-
-.mode-selector .mode-btn svg {
-  width: 14px;
-  height: 14px;
-}
-
-/* Crawl Options */
-.crawl-options {
-  margin-bottom: 12px;
-  padding: 12px;
-  background: var(--ui-muted-surface);
-  border: 1px solid var(--ui-stroke);
-  border-radius: 8px;
-}
-
-.crawl-options label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--ui-text);
-}
-
-/* Stack label above control when the control is a full-width dropdown */
-.crawl-options label:has(select) {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-}
-.crawl-options label:has(select) > span {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--ui-subtle);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.crawl-options input[type="number"] {
-  width: 70px;
-  padding: 6px 10px;
-  border: 1px solid var(--ui-stroke);
-  border-radius: 6px;
-  background: var(--ui-bg);
-  color: var(--ui-text);
-  font-size: 12px;
-  text-align: center;
-  -moz-appearance: textfield;
-}
-
-.crawl-options input[type="number"]::-webkit-outer-spin-button,
-.crawl-options input[type="number"]::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-}
-
-.crawl-options input[type="number"]:focus,
-.crawl-options select:focus {
-  outline: none;
-  border-color: var(--ui-accent);
-  box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.15);
-}
-
-.crawl-options select {
-  width: 100%;
-  padding: 8px 28px 8px 10px;
-  border: 1px solid var(--ui-stroke);
-  border-radius: 6px;
-  background: var(--ui-bg) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>") no-repeat right 10px center;
-  color: var(--ui-text);
-  font-size: 12px;
-  font-family: inherit;
-  -webkit-appearance: none;
-  -moz-appearance: none;
-  appearance: none;
-  cursor: pointer;
-}
-
-/* Action Button */
-.action-btn {
-  width: 100%;
-  padding: 12px 16px;
-  border: none;
-  border-radius: 10px;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  margin-bottom: 12px;
-}
-
-.action-btn.primary {
-  background: var(--ui-accent);
-  color: white;
-}
-
-.action-btn.primary:hover {
-  background: #0D9488;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(20, 184, 166, 0.3);
-}
-
-.action-btn.primary:active {
-  transform: translateY(0);
-}
-
-.action-btn.primary:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.4);
-}
-
-.action-btn.danger {
-  background: #ef4444;
-  color: white;
-  position: relative;
-  overflow: hidden;
-}
-
-.action-btn.danger:hover {
-  background: #dc2626;
-}
-
-/* Pulse animation + indeterminate stripes while capture is in-flight */
-.action-btn.danger.capturing::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    rgba(255,255,255,0) 0%,
-    rgba(255,255,255,0.18) 50%,
-    rgba(255,255,255,0) 100%
-  );
-  animation: snapsite-shimmer 1.4s linear infinite;
-  pointer-events: none;
-}
-@keyframes snapsite-shimmer {
-  0%   { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
-}
-
-.action-btn[disabled] {
-  opacity: 0.5;
-  cursor: not-allowed;
-  transform: none !important;
-}
-
-/* Status */
-.status-text {
-  font-size: 12px;
-  color: var(--ui-subtle);
-  margin-bottom: 10px;
-  min-height: 18px;
-}
-
-/* Progress */
-.progress-container {
-  margin-bottom: 8px;
-}
-
-.progress-bar {
-  height: 8px;
-  background: var(--ui-muted-surface);
-  border: 1px solid var(--ui-stroke);
-  border-radius: 99px;
-  overflow: hidden;
-  margin-bottom: 8px;
-  position: relative;
-}
-
-.progress-bar .bar {
-  height: 100%;
-  width: 0%;
-  background: var(--ui-gradient);
-  border-radius: 99px;
-  transition: width 0.25s ease-out;
-  position: relative;
-  overflow: hidden;
-}
-
-/* Animated stripe overlay while running — makes the bar feel alive even when
-   the percentage is temporarily stalled (CSS fetch, URL replacement, etc.) */
-.progress-bar.capturing .bar::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    rgba(255,255,255,0) 0%,
-    rgba(255,255,255,0.35) 50%,
-    rgba(255,255,255,0) 100%
-  );
-  animation: snapsite-shimmer 1.2s linear infinite;
-}
-
-.progress-meta {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 11px;
-  color: var(--ui-subtle);
-}
-
-.progress-meta .pct {
-  font-weight: 600;
-  color: var(--ui-text);
-  font-variant-numeric: tabular-nums;
-}
-
-.progress-meta #elapsedMeta {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Hidden state */
-.hidden {
-  display: none !important;
-}
-
-.crawl-options label + label {
-  margin-top: 10px;
-}
-
-.crawl-options label.stacked {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-}
-
-.crawl-options input[type="text"] {
-  width: 100%;
-  padding: 7px 10px;
-  border: 1px solid var(--ui-stroke);
-  border-radius: 6px;
-  background: var(--ui-bg);
-  color: var(--ui-text);
-  font: inherit;
-}
-
-.crawl-options input[type="text"]:focus {
-  outline: none;
-  border-color: var(--ui-accent);
-}
-
-.crawl-options input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--ui-accent);
-}
-
-.paused-actions {
+.settings {
   display: grid;
-  grid-template-columns: 2fr 1fr;
-  gap: 8px;
-  margin-bottom: 12px;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-right: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
 }
+.settings:hover { background: var(--sea-shallow); }
 
-.paused-actions .action-btn {
-  margin: 0;
-}
-
-.paused-actions .primary {
-  grid-column: 1 / -1;
-}
-
-.action-btn.secondary {
-  padding: 9px 12px;
-  background: var(--ui-muted-surface);
-  border: 1px solid var(--ui-stroke);
-  color: var(--ui-text);
-  font-size: 12px;
-}
-
-.action-btn.secondary:hover {
-  border-color: var(--ui-accent);
-}
-
-.status-text {
+h1 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
+/* Maps letter water in italics. */
+.host { margin-top: 2px; color: var(--on-sea-soft); font-style: italic; overflow-wrap: anywhere; }
+
+.view { display: grid; gap: 16px; padding: 16px; }
+.stack { display: grid; gap: 12px; }
+h2 { font-size: 18px; font-weight: 800; line-height: 1.25; }
+strong { display: block; font-weight: 700; }
+.hint { display: block; }
+
+legend { margin-bottom: 6px; font-weight: 700; }
+.choices { border-radius: 10px; }
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+}
+.choice:first-of-type { border-radius: 10px 10px 0 0; }
+.choice:last-of-type { margin-top: -1px; border-radius: 0 0 10px 10px; }
+.choice:has(:checked) { position: relative; border-color: var(--accent); background: var(--selected); }
+.choice input { flex: none; width: 16px; height: 16px; margin: 1px 0 0; }
+
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+label.row { cursor: pointer; }
+.short { width: 84px; text-align: right; }
+.stack > label:not(.row) { display: grid; gap: 4px; font-weight: 600; }
+.redact { padding-top: 14px; border-top: 1px solid var(--line); }
+
+details { border-top: 1px solid var(--line); padding-top: 12px; }
+summary { width: fit-content; font-weight: 700; color: var(--accent); cursor: pointer; }
+details .stack { margin-top: 12px; }
+
+.actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.actions.column { flex-direction: column; align-items: stretch; }
+#elapsed { font-variant-numeric: tabular-nums; }
+
+/* The road from the page to the file. Its stops are the steps of a capture. */
+.route { display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; }
+.route li {
+  position: relative;
+  padding-top: 26px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  text-align: center;
+}
+.route li::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: -50%;
+  width: 100%;
+  height: 6px;
+  background: linear-gradient(var(--road) 0 0) no-repeat 0 / var(--reached, 0%) 100%, var(--line);
+  transition: background-size 250ms;
+}
+.route li:first-child::before { display: none; }
+.route li::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: calc(50% - 9px);
+  width: 18px;
+  height: 18px;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+  background: var(--ground);
+  transition: border-color 250ms, background-color 250ms;
+}
+.route .passed, .route .here { --reached: 100%; color: var(--ink); }
+.route .passed::after { border-color: var(--road); background: var(--road); }
+.route .here { font-weight: 800; }
+.route .here::after { border-color: var(--ink); background: var(--road); }
+
+.track { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.track div { width: 0; height: 100%; border-radius: 5px; background: var(--road); transition: width 250ms; }
+
+.tally { display: flex; gap: 20px; }
+.tally:empty { display: none; }
+.tally div { display: flex; flex-direction: column-reverse; }
+.tally dt { color: var(--ink-soft); font-size: 13px; }
+.tally dd { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
+
+.problem { margin-top: 6px; overflow-wrap: anywhere; }
+.confirm { display: grid; gap: 12px; padding: 14px; border-radius: 10px; background: var(--danger-ground); font-weight: 600; }
+.confirm .button { flex: 1; }
+
+.mark { padding: 8px; border-radius: 50%; background: var(--sea); color: var(--on-sea); }
+.mark .bad, [data-kind="failed"] .mark .good { display: none; }
+[data-kind="failed"] .mark { background: var(--danger-ground); color: var(--danger); }
+[data-kind="failed"] .mark .bad { display: block; }
+#resultDetail { overflow-wrap: anywhere; }

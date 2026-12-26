@@ -1,14 +1,11 @@
 const api = typeof browser !== 'undefined' ? browser : chrome;
 const $ = (id) => document.getElementById(id);
-const PHASES = {
-  scrolling: { label: 'Loading', from: 5, to: 25 },
-  collecting: { label: 'Copying', from: 25, to: 35 },
-  downloading: { label: 'Downloading', from: 35, to: 95 },
-  saving: { label: 'Saving', from: 95, to: 99 },
-};
+const VIEWS = ['ready', 'working', 'paused', 'result'];
+const PHASES = ['scrolling', 'collecting', 'downloading', 'saving'];
+// Chrome keeps extensions out of its own pages and its store.
+const OFF_LIMITS = /^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore|microsoftedge\.microsoft\.com\/addons)/;
 
 let tab;
-let mode = 'single';
 let crawl = null;
 let startedAt = null;
 
@@ -18,147 +15,237 @@ const send = async (message) => {
   return response;
 };
 
-const show = (id, visible) => $(id).classList.toggle('hidden', !visible);
+const plural = (count, noun) => `${count.toLocaleString()} ${noun}${count === 1 ? '' : 's'}`;
+const mode = () => document.querySelector('[name="mode"]:checked').value;
 
-function setProgress(percent, count = '') {
-  $('bar').style.width = `${percent}%`;
-  $('pct').textContent = `${Math.round(percent)}%`;
-  $('countMeta').textContent = count;
+function show(view) {
+  for (const id of VIEWS) $(id).hidden = id !== view;
+  if (view !== 'working') startedAt = null;
 }
 
-// state: ready | capturing | crawling | paused
-function setState(state, status) {
-  const busy = state === 'capturing' || state === 'crawling';
-  document.body.dataset.state = state;
-  document.querySelector('.progress-bar').classList.toggle('capturing', busy);
-  show('startBtn', state === 'ready');
-  show('pausedActions', state === 'paused');
-  show('resumeBtn', crawl?.status !== 'done');
-  show('singleOptions', state === 'ready' && mode === 'single');
-  show('crawlOptions', state === 'ready' && mode === 'crawl');
-  show('stopBtn', busy && crawl?.status !== 'exporting');
-  $('stopBtn').textContent = state === 'crawling' ? 'Pause crawl' : 'Stop capture';
-  $('stopBtn').disabled = false;
-  $('startBtn').textContent = mode === 'crawl' ? 'Start crawl' : 'Capture page';
-  for (const button of [$('singleModeBtn'), $('crawlModeBtn')]) button.disabled = state !== 'ready';
-  if (status !== undefined) $('status').textContent = status;
+function setHeader(title, url) {
+  $('title').textContent = title;
+  let host = '';
+  if (/^https?:/.test(url ?? '')) host = new URL(url).host;
+  $('host').textContent = host === title ? '' : host;
 }
 
-function setMode(next) {
-  mode = next;
-  for (const [id, value] of [['singleModeBtn', 'single'], ['crawlModeBtn', 'crawl']]) {
-    $(id).classList.toggle('selected', value === mode);
-    $(id).setAttribute('aria-pressed', String(value === mode));
+function setTally(id, rows) {
+  $(id).replaceChildren(...rows.map(([label, value]) => {
+    const row = document.createElement('div');
+    const term = document.createElement('dt');
+    const number = document.createElement('dd');
+    term.textContent = label;
+    number.textContent = value.toLocaleString();
+    row.append(term, number);
+    return row;
+  }));
+}
+
+function showReady() {
+  crawl = null;
+  setHeader(tab?.title || 'This page', tab?.url);
+  if (!/^https?:/.test(tab?.url ?? '') || OFF_LIMITS.test(tab.url)) {
+    showResult('failed', 'This page can’t be saved', 'Browser pages and extension stores are closed to extensions. Open a website and try again.');
+    $('again').hidden = true;
+    return;
   }
+  const site = mode() === 'site';
+  $('pageOptions').hidden = site;
+  $('siteOptions').hidden = !site;
+  $('start').textContent = site ? 'Save site' : 'Save page';
+  show('ready');
 }
 
-function showCapture({ phase, status, done, total, startedAt: started }) {
-  startedAt = started;
-  const { label, from, to } = PHASES[phase] ?? { label: 'Starting', from: 0, to: 5 };
-  setState('capturing', status ? `${label}: ${status}` : label);
-  setProgress(from + (to - from) * (total ? done / total : 0), phase === 'downloading' ? `${done}/${total} files` : '');
+function showResult(kind, title, detail) {
+  $('result').dataset.kind = kind;
+  $('resultTitle').textContent = title;
+  $('resultDetail').textContent = detail;
+  $('openDownloads').hidden = kind === 'failed';
+  $('again').hidden = false;
+  $('again').textContent = kind === 'failed' ? 'Try again' : 'Save again';
+  show('result');
+}
+
+function showCapture({ phase = 'scrolling', done, total, startedAt: started }) {
+  startedAt = started ?? Date.now();
+  $('workTitle').textContent = 'Saving this page';
+  $('workDetail').textContent = {
+    scrolling: 'Scrolling through the page so everything loads',
+    collecting: 'Copying what is on screen',
+    downloading: total ? `${done.toLocaleString()} of ${plural(total, 'file')}` : 'Fetching images, fonts and styles',
+    saving: 'Building the file',
+  }[phase];
+  const reached = PHASES.indexOf(phase);
+  for (const stop of $('stops').children) {
+    const index = PHASES.indexOf(stop.dataset.phase);
+    stop.className = index < reached ? 'passed' : index === reached ? 'here' : '';
+    if (index === reached) stop.setAttribute('aria-current', 'step');
+    else stop.removeAttribute('aria-current');
+  }
+  $('stops').hidden = false;
+  $('bar').hidden = true;
+  setTally('workTally', []);
+  $('stop').hidden = false;
+  $('stop').disabled = false;
+  $('stop').textContent = 'Stop';
+  $('workNote').textContent = phase === 'scrolling' ? 'Stay on this tab until the page is copied.' : 'You can close this window. Saving continues.';
+  show('working');
+}
+
+function crawlTally({ pending, active, skipped, failed }) {
+  return [['Waiting', pending + active], ['Skipped', skipped], ['Failed', failed]].filter(([label, value]) => value || label === 'Waiting');
 }
 
 function showCrawl(next) {
   crawl = next;
-  if (!crawl) return;
-  setMode('crawl');
-  startedAt = crawl.status === 'running' ? Date.parse(crawl.startedAt) : null;
-  const failed = crawl.failed ? `, ${crawl.failed} failed` : '';
-  const text = `${crawl.done} of ${crawl.total} pages saved${failed}`;
-  if (crawl.status === 'running') setState('crawling', text);
-  else if (crawl.status === 'paused') setState('paused', `Paused: ${text}`);
-  else if (crawl.status === 'done') setState('paused', `Finished: ${text}`);
-  else if (crawl.status === 'exporting') setState('crawling', 'Building the ZIP file');
-  setProgress(crawl.total ? (crawl.done / crawl.total) * 100 : 0, `${crawl.done}/${crawl.total} pages`);
+  const { status, done, total, error } = crawl;
+  const host = new URL(crawl.startUrl).host;
+  setHeader(host, crawl.startUrl);
+  askToDiscard(false);
+
+  if (status === 'running' || status === 'exporting') {
+    const exporting = status === 'exporting';
+    const percent = exporting ? 100 : total ? (done / total) * 100 : 0;
+    startedAt = exporting ? null : Date.parse(crawl.startedAt);
+    $('workTitle').textContent = exporting ? 'Building the ZIP' : 'Saving this site';
+    $('workDetail').textContent = exporting ? plural(done, 'page') : `${done.toLocaleString()} of ${plural(total, 'page')} saved`;
+    $('stops').hidden = true;
+    $('bar').hidden = false;
+    $('bar').setAttribute('aria-valuenow', Math.round(percent));
+    $('bar').firstElementChild.style.width = `${percent}%`;
+    setTally('workTally', exporting ? [] : crawlTally(crawl));
+    $('stop').hidden = exporting;
+    if ($('stop').textContent !== 'Pausing…') $('stop').textContent = 'Pause';
+    $('workNote').textContent = exporting ? 'This can take a while for large sites.' : 'Pages open in background tabs. You can keep browsing.';
+    show('working');
+    return;
+  }
+
+  const finished = status === 'done';
+  $('pausedTitle').textContent = finished ? 'Ready to save' : 'Paused';
+  $('pausedDetail').textContent = finished ? `${plural(done, 'page')} captured, but the ZIP was not saved.` : `${done.toLocaleString()} of ${plural(total, 'page')} saved`;
+  $('pausedProblem').textContent = error ?? '';
+  setTally('pausedTally', finished ? [] : crawlTally(crawl));
+  $('resume').hidden = finished;
+  $('finish').hidden = !done;
+  $('finish').textContent = finished ? 'Save ZIP' : `Save ${plural(done, 'page')} now`;
+  $('finish').classList.toggle('primary', finished);
+  $('stop').textContent = 'Pause';
+  $('stop').disabled = false;
+  show('paused');
 }
 
-function showReady(status = 'Ready') {
-  startedAt = null;
-  crawl = null;
-  setState('ready', status);
+// Replaces the actions while asking, so only the question can be answered.
+function askToDiscard(asking) {
+  $('confirmDiscard').hidden = !asking;
+  $('pausedActions').hidden = asking;
 }
 
 const list = (id) => $(id).value.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
 
-async function start() {
-  if (!/^https?:/.test(tab?.url ?? '')) {
-    showReady('SnapSite can only capture web pages, not browser pages.');
-    return;
-  }
-  startedAt = Date.now();
-  setProgress(0);
+$('ready').addEventListener('submit', async (event) => {
+  event.preventDefault();
   try {
-    if (mode === 'crawl') {
-      const maxPages = Math.min(1000, Math.max(1, Number($('maxPages').value) || 50));
-      setState('crawling', 'Starting');
+    if (mode() === 'site') {
       await send({
         type: 'START_CRAWL',
-        options: { maxPages, include: list('include'), exclude: list('exclude'), respectRobots: $('respectRobots').checked },
+        options: { maxPages: Number($('maxPages').value), include: list('include'), exclude: list('exclude'), respectRobots: $('respectRobots').checked },
       });
     } else {
-      setState('capturing', 'Starting');
-      await send({ type: 'START_CAPTURE', options: { exportMode: $('exportMode').value } });
+      showCapture({});
+      await send({ type: 'START_CAPTURE', options: { exportMode: document.querySelector('[name="format"]:checked').value } });
     }
   } catch (error) {
-    showReady(error.message);
+    showResult('failed', 'Saving did not start', error.message);
   }
-}
+});
 
-$('startBtn').addEventListener('click', start);
-$('singleModeBtn').addEventListener('click', () => { setMode('single'); showReady(); });
-$('crawlModeBtn').addEventListener('click', () => { setMode('crawl'); showReady(); });
-$('stopBtn').addEventListener('click', async () => {
-  if (mode === 'crawl') {
-    $('stopBtn').disabled = true;
-    $('status').textContent = 'Pausing after the current pages';
+for (const input of document.querySelectorAll('[name="mode"]')) input.addEventListener('change', showReady);
+
+$('redact').addEventListener('change', async () => {
+  // Saving waits until the choice is stored, because captures read it from there.
+  $('start').disabled = true;
+  try {
+    const { snapsiteOptions = {} } = await api.storage.sync.get(['snapsiteOptions']);
+    await api.storage.sync.set({ snapsiteOptions: { ...snapsiteOptions, redact: $('redact').checked } });
+  } catch (error) {
+    $('redact').checked = !$('redact').checked;
+    showResult('failed', 'The redaction setting was not changed', error.message);
+  } finally {
+    $('start').disabled = false;
+  }
+});
+
+$('stop').addEventListener('click', async () => {
+  if (crawl) {
+    $('stop').disabled = true;
+    $('stop').textContent = 'Pausing…';
+    $('workNote').textContent = 'Finishing the pages that are open.';
     await send({ type: 'PAUSE_CRAWL' });
   } else {
     await send({ type: 'STOP_CAPTURE' });
-    showReady('Stopped');
-    setProgress(0);
+    showReady();
   }
 });
-$('resumeBtn').addEventListener('click', () => {
-  setState('crawling', 'Resuming');
-  send({ type: 'RESUME_CRAWL', id: crawl.id }).catch((error) => showReady(error.message));
+
+async function crawlAction(type) {
+  try {
+    await send({ type, id: crawl.id });
+  } catch (error) {
+    $('pausedProblem').textContent = error.message;
+  }
+}
+
+$('resume').addEventListener('click', () => crawlAction('RESUME_CRAWL'));
+$('finish').addEventListener('click', () => crawlAction('FINISH_CRAWL'));
+$('discard').addEventListener('click', () => {
+  $('confirmText').textContent = crawl.done ? `Delete ${plural(crawl.done, 'saved page')}? This can’t be undone.` : 'Delete this crawl?';
+  askToDiscard(true);
+  $('discardNo').focus();
 });
-$('finishBtn').addEventListener('click', () => {
-  setState('crawling', 'Building the ZIP file');
-  send({ type: 'FINISH_CRAWL', id: crawl.id }).catch((error) => { $('status').textContent = error.message; });
+$('discardNo').addEventListener('click', () => {
+  askToDiscard(false);
+  $('discard').focus();
 });
-$('discardBtn').addEventListener('click', async () => {
-  await send({ type: 'DISCARD_CRAWL', id: crawl.id });
-  setProgress(0);
-  showReady('Crawl deleted');
+$('discardYes').addEventListener('click', async () => {
+  await crawlAction('DISCARD_CRAWL');
+  showReady();
 });
-$('openOptionsLink').addEventListener('click', (event) => {
-  event.preventDefault();
-  api.runtime.openOptionsPage();
-});
+
+$('openDownloads').addEventListener('click', () => api.downloads.showDefaultFolder());
+$('again').addEventListener('click', showReady);
+$('openOptions').addEventListener('click', () => api.runtime.openOptionsPage());
 
 api.runtime.onMessage.addListener((message) => {
   if (message.type === 'CRAWL_PROGRESS') showCrawl(message.crawl);
-  if (message.type === 'CRAWL_COMPLETE') { showReady('Crawl saved'); setProgress(100); }
+  if (message.type === 'CRAWL_COMPLETE') {
+    crawl = null;
+    showResult('saved', 'Site saved', 'The ZIP is in your downloads folder. Extract it, then open index.html.');
+  }
   if (message.tabId !== undefined && message.tabId !== tab?.id) return;
   if (message.type === 'CAPTURE_STATUS') showCapture(message);
-  if (message.type === 'CAPTURE_COMPLETE') { showReady('Page saved'); setProgress(100); }
+  if (message.type === 'CAPTURE_COMPLETE') showResult('saved', 'Page saved', 'It is in your downloads folder and opens without a connection.');
   if (message.type === 'CAPTURE_ERROR') {
-    if (/^(done|paused)$/.test(crawl?.status)) $('status').textContent = message.error;
-    else { showReady(message.error); setProgress(0); }
+    if (/^(done|paused)$/.test(crawl?.status)) $('pausedProblem').textContent = message.error;
+    else {
+      crawl = null;
+      showResult('failed', 'Not saved', message.error);
+    }
   }
 });
 
 setInterval(() => {
-  const seconds = startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0;
-  $('elapsedMeta').textContent = startedAt ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '';
+  const seconds = startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0;
+  $('elapsed').textContent = startedAt ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '';
 }, 500);
 
 (async () => {
-  setMode('single');
-  showReady();
   [tab] = await api.tabs.query({ active: true, currentWindow: true });
+  const { snapsiteOptions = {} } = await api.storage.sync.get(['snapsiteOptions']);
+  $('redact').checked = Boolean(snapsiteOptions.redact);
   const state = await send({ type: 'GET_STATE' });
   if (state.capture) showCapture(state.capture);
   else if (state.crawl) showCrawl(state.crawl);
+  else showReady();
 })();

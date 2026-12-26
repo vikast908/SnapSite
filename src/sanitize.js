@@ -2,7 +2,7 @@
 (function () {
   const MASK = '[redacted]';
   const EMAIL = /[\w.+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+/gi;
-  const PHONE = /(?<![\w.])\+?\(?\d{1,4}\)?(?:[\s.-]\(?\d{2,5}\)?){2,4}(?![\w.])/g;
+  const PHONE = /(?<![\w.])\+?\(?\d{1,4}\)?(?:[\s.-]\(?\d{2,5}\)?){2,4}(?!\w|\.\d)/g;
   const INTERNATIONAL_PHONE = /(?<![\w+])\+\d{9,15}(?!\d)/g;
   const CARD = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g;
   const TOKEN = /\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}\b/g;

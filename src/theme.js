@@ -1,18 +1,19 @@
-// Applies the saved theme on load. Shared by the popup and settings pages.
+// Applies the saved theme on load. Without one, the page follows the system. Shared by the popup and settings pages.
 (function () {
   const browserAPI = typeof browser !== 'undefined' ? browser : chrome;
   const KEY = 'snapsiteTheme';
-  const current = () => document.documentElement.getAttribute('data-theme');
 
-  const ready = browserAPI.storage.sync.get([KEY]).then((result) => {
-    document.documentElement.setAttribute('data-theme', result[KEY] === 'light' ? 'light' : 'dark');
-  });
-
-  async function toggle() {
-    const next = current() === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    await browserAPI.storage.sync.set({ [KEY]: next });
+  function apply(theme) {
+    if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    else delete document.documentElement.dataset.theme;
   }
 
-  window.snapsiteTheme = { ready, current, toggle };
+  const ready = browserAPI.storage.sync.get([KEY]).then((result) => apply(result[KEY]));
+
+  async function set(theme) {
+    apply(theme);
+    await browserAPI.storage.sync.set({ [KEY]: theme });
+  }
+
+  window.snapsiteTheme = { ready, set, current: () => document.documentElement.dataset.theme ?? 'system' };
 })();
