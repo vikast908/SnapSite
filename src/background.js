@@ -610,7 +610,7 @@ function handleAssetRegister(url, hash, data, sendResponse) {
   if (url && hash) {
     crawlState.assetUrlToHash.set(url, hash);
   }
-  sendResponse({ success: true });
+  sendResponse({ success: true, filename: crawlState.assets.get(hash)?.filename });
 }
 
 function handleAssetCheck(hash, sendResponse) {

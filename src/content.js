@@ -3992,7 +3992,7 @@ const CONFIG = Object.assign({
             ? assetB64.substring(assetB64.indexOf(',') + 1)
             : assetB64;
           const hash = data.hash || await hashBlob(data.blob);
-          browserAPI.runtime.sendMessage({
+          const reply = await browserAPI.runtime.sendMessage({
             type: 'ASSET_REGISTER',
             url,
             hash,
@@ -4002,6 +4002,10 @@ const CONFIG = Object.assign({
               mimeType: data.blob.type
             }
           });
+          // An earlier page may have stored the same bytes under another name.
+          if (reply?.filename && reply.filename !== data.filename) {
+            finalHtml = finalHtml.replaceAll(`assets/${data.filename}`, `assets/${reply.filename}`);
+          }
           registered++;
         } catch (e) {
           console.warn('[SnapSite] Failed to register crawl asset:', url, e?.message);
