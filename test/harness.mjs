@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { existsSync } from 'node:fs';
 import { readFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -10,11 +11,14 @@ import puppeteer from 'puppeteer';
 const JSZip = createRequire(import.meta.url)('../src/vendor/jszip.min.js');
 export const root = fileURLToPath(new URL('..', import.meta.url));
 const fixtures = path.join(root, 'test/fixtures');
-const types = { '.html': 'text/html', '.css': 'text/css', '.png': 'image/png', '.js': 'text/javascript', '.mp4': 'video/mp4' };
+const types = { '.html': 'text/html', '.css': 'text/css', '.png': 'image/png', '.js': 'text/javascript', '.mp4': 'video/mp4', '.vtt': 'text/vtt' };
 
 // Two different files over the 500 KB embed threshold, so both land in assets/.
 const large = { 1: Buffer.concat([await readFile(path.join(fixtures, 'small.png')), randomBytes(600_000)]),
   2: Buffer.concat([await readFile(path.join(fixtures, 'bg.png')), randomBytes(600_000)]) };
+
+const systemFont = ['/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf', 'C:/Windows/Fonts/cour.ttf', '/System/Library/Fonts/Supplemental/Courier New.ttf']
+  .find((file) => existsSync(file));
 
 export async function serveFixtures() {
   const server = http.createServer(async (req, res) => {
@@ -32,8 +36,13 @@ export async function serveFixtures() {
         res.setHeader('content-type', 'video/mp4');
         return res.end(Buffer.alloc(2000, 1));
       }
-      let body = await readFile(path.join(fixtures, path.basename(url.pathname)));
-      if (url.pathname === '/index.html') body = body.toString().replaceAll('__OTHER_ORIGIN__', `http://127.0.0.1:${server.address().port}`);
+      if (url.pathname === '/font.ttf') {
+        res.setHeader('content-type', 'font/ttf');
+        return res.end(await readFile(systemFont));
+      }
+      if (url.pathname === '/slow.png') await new Promise((resolve) => setTimeout(resolve, 3000));
+      let body = await readFile(path.join(fixtures, path.basename(url.pathname === '/slow.png' ? 'small.png' : url.pathname)));
+      if (/^\/(index|engine)\.html$/.test(url.pathname)) body = body.toString().replaceAll('__OTHER_ORIGIN__', `http://127.0.0.1:${server.address().port}`);
       res.setHeader('content-type', types[path.extname(url.pathname)] || 'application/octet-stream');
       res.end(body);
     } catch {
@@ -119,5 +128,5 @@ export async function launch() {
     await rm(downloads, { recursive: true, force: true });
   };
   const optionsUrl = () => `chrome-extension://${extensionId}/src/options.html`;
-  return { browser, optionsUrl, setOptions, capture, openOffline, close };
+  return { browser, downloads, optionsUrl, setOptions, capture, openOffline, close };
 }

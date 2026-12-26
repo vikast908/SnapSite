@@ -108,7 +108,6 @@
   function sanitizeDocument(doc, options = {}) {
     eachRoot(doc, (root) => {
       removeSecrets(root);
-      sanitizeFrames(root, options);
       // Page scripts often carry account data as inline JSON, so redaction removes them too.
       if (options.stripScripts || options.redact) removeScripts(root);
       if (options.skipVideo) root.querySelectorAll('video source, video track').forEach((el) => el.remove());
@@ -120,6 +119,7 @@
 
   function sanitizeHtml(html, options) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
+    eachRoot(doc, (root) => sanitizeFrames(root, options));
     sanitizeDocument(doc, options);
     const type = doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : '<!DOCTYPE html>';
     return `${type}\n${doc.documentElement.outerHTML}`;

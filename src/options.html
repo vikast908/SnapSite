@@ -95,17 +95,17 @@
       </h2>
       <div class="checkbox-group">
         <div class="checkbox-item">
-          <input id="skipVideo" type="checkbox">
-          <label for="skipVideo">
-            Skip videos
-            <span class="form-description">Exclude video files to reduce size</span>
+          <input id="interactive" type="checkbox">
+          <label for="interactive">
+            Interactive mode
+            <span class="form-description">Keep the page's scripts so menus and tabs may work. Less accurate, and some sites break. Off when redacting.</span>
           </label>
         </div>
         <div class="checkbox-item">
-          <input id="replaceIframesWithPoster" type="checkbox">
-          <label for="replaceIframesWithPoster">
-            Replace embeds with thumbnails
-            <span class="form-description">Use poster images for YouTube/Vimeo</span>
+          <input id="skipVideo" type="checkbox">
+          <label for="skipVideo">
+            Skip videos
+            <span class="form-description">Save a still image instead. Files over 25 MB are always skipped.</span>
           </label>
         </div>
       </div>
@@ -122,17 +122,10 @@
       </h2>
       <div class="checkbox-group">
         <div class="checkbox-item">
-          <input id="stripScripts" type="checkbox">
-          <label for="stripScripts">
-            Strip scripts
-            <span class="form-description">Remove JavaScript for offline safety</span>
-          </label>
-        </div>
-        <div class="checkbox-item">
           <input id="redact" type="checkbox">
           <label for="redact">
             Redact sensitive text
-            <span class="form-description">Hide emails, phone and card numbers, long tokens and form entries. Also removes scripts. Names and images are not hidden.</span>
+            <span class="form-description">Hide emails, phone and card numbers, long tokens and form entries. Names and images are not hidden.</span>
           </label>
         </div>
       </div>

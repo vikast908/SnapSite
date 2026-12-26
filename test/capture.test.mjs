@@ -1,5 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdir } from 'node:fs/promises';
 import { launch, serveFixtures } from './harness.mjs';
 
 let ext;
@@ -23,12 +24,44 @@ test('default capture keeps content but never saves tokens or passwords', async 
   for (const secret of ['CSRF-SECRET-123', 'META-SECRET-456', 'hunter2']) assert.ok(!html.includes(secret), secret);
   assert.match(html, /typed-text/);
   assert.match(html, /jane@example\.com/);
-  const photos = Object.keys(files).filter((f) => f.startsWith('assets/photo'));
+  const photos = Object.keys(files).filter((f) => f.endsWith('.png') && files[f].length > 500_000);
   assert.equal(photos.length, 2, 'images that differ only by query string stay separate');
   const offline = await ext.openOffline(files);
-  await offline.page.click('#btn');
-  assert.equal(await offline.page.$eval('#out', (e) => e.textContent), 'clicked');
+  assert.deepEqual(offline.requests, []);
+  assert.doesNotMatch(html, /<script/i);
+  const broken = await offline.page.$$eval('img', (els) => els.filter((e) => !e.naturalWidth).length);
+  assert.equal(broken, 0);
+  assert.notEqual(await offline.page.$eval('#c', (e) => getComputedStyle(e).backgroundImage), 'none');
+  const rendered = await offline.page.evaluate(() => ({
+    shadow: getComputedStyle(document.querySelector('my-card').shadowRoot.querySelector('b')).color,
+    adopted: getComputedStyle(document.querySelector('#adopted')).color,
+    background: getComputedStyle(document.querySelector('#bg')).backgroundImage,
+    frames: [...document.querySelectorAll('iframe')].map((f) => f.contentDocument.body.textContent.trim().length > 0),
+  }));
+  assert.equal(rendered.shadow, 'rgb(1, 2, 3)');
+  assert.equal(rendered.adopted, 'rgb(9, 8, 7)');
+  assert.match(rendered.background, /assets\/[0-9a-f]{32}\.png/);
+  assert.deepEqual(rendered.frames, [true, true]);
   await offline.page.close();
+});
+
+test('interactive mode keeps scripts working', async () => {
+  const { files } = await captureFixture({ interactive: true });
+  const { page, requests } = await ext.openOffline(files);
+  await page.click('#btn');
+  assert.equal(await page.$eval('#out', (e) => e.textContent), 'clicked');
+  assert.deepEqual(requests, []);
+  await page.close();
+});
+
+test('single-file export needs no other files', async () => {
+  const { html, files } = await captureFixture({}, 'singleHtml');
+  assert.deepEqual(Object.keys(files), ['index.html']);
+  assert.doesNotMatch(html, /assets\//);
+  const { page, requests } = await ext.openOffline(files);
+  assert.equal(await page.$$eval('img', (els) => els.filter((e) => !e.naturalWidth).length), 0);
+  assert.deepEqual(requests, []);
+  await page.close();
 });
 
 test('redaction hides personal data and leaves ordinary numbers alone', async () => {
@@ -40,9 +73,8 @@ test('redaction hides personal data and leaves ordinary numbers alone', async ()
   assert.doesNotMatch(html, /<script/i);
 });
 
-test('strip scripts and skip videos are honoured', async () => {
-  const { html, files } = await captureFixture({ stripScripts: true, skipVideo: true });
-  assert.doesNotMatch(html, /<script/i);
+test('skip videos is honoured', async () => {
+  const { html, files } = await captureFixture({ skipVideo: true });
   assert.doesNotMatch(html, /clip\.mp4|data:video/);
   assert.ok(!Object.keys(files).some((f) => f.endsWith('.mp4')));
 });
@@ -81,23 +113,28 @@ test('stylesheet images and mixed srcset values survive', async () => {
   const page = await open('/review.html');
   const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
   const html = files['index.html'].toString();
-  assert.match(html, /\.bg\{[^}]*url\("?data:image\/png/);
-  assert.match(html, /srcset="data:image\/gif;base64,R0lGOD\S+ 1x, data:image\/png;base64,\S+ 2x"/);
+  const { page: offline, requests } = await ext.openOffline(files);
+  assert.match(await offline.$eval('.bg', (e) => getComputedStyle(e).backgroundImage), /assets\/[0-9a-f]{32}\.png/);
+  assert.ok(await offline.$eval('#set', (e) => e.naturalWidth) > 0);
+  assert.deepEqual(requests, []);
+  assert.match(await offline.$eval('#legacy', (e) => e.contentDocument.body.textContent), /café/);
+  await offline.close();
   assert.ok(!html.includes('FRAME-SECRET-1'));
-  assert.match(html, /data-lazy-src="assets\//);
-  const frames = [...html.matchAll(/data:text\/html[^,]*;base64,([A-Za-z0-9+/=]+)/g)].map(([, data]) => Buffer.from(data, 'base64').toString());
-  assert.ok(frames.some((frame) => frame.startsWith('\ufeff') && frame.includes('café')));
   await page.close();
 });
 
 test('redaction covers frames, rich text and archive metadata', async () => {
   const page = await open('/review.html?invite=kim%40example.com', { redact: true });
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<video src="clip.mp4"><track default src="data:text/vtt,WEBVTT%0A%0A00:00.000 --> 00:01.000%0AINLINE-CUE tom@example.com"></video>');
+  });
   const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
   let all = Object.values(files).map(String).join('\n');
   all += [...all.matchAll(/data:text\/html[^,]*;base64,([A-Za-z0-9+/=]+)/g)].map(([, data]) => Buffer.from(data, 'base64').toString()).join('\n');
   for (const secret of ['jane@example.com', 'inner@example.com', 'my private note', 'FRAME-SECRET-1', 'FRAME-SECRET-2',
-    'kim%40example.com', 'sam%40example.com', 'pat@example.com', '0a1b2c3d4e5f60718293a4b5c6d7e8f9', '+14155550100']) assert.ok(!all.includes(secret), secret);
+    'tom@example.com', 'tom%40example.com', 'kim%40example.com', 'sam%40example.com', 'pat@example.com', '0a1b2c3d4e5f60718293a4b5c6d7e8f9', '+14155550100']) assert.ok(!all.includes(secret), secret);
   assert.doesNotMatch(all, /<option[^>]* selected|<input[^>]* checked/);
+  assert.match(all, /INLINE-CUE/);
   assert.match(all, /review2\.html\?token=\[redacted\]/);
   await page.close();
 });
@@ -127,4 +164,61 @@ test('crawl pages share identical files and blocked start pages are refused', as
   assert.equal(reply.success, false);
   await helper.close();
   await blocked.close();
+});
+
+test('circular imports, captions, iframe fonts and iframe blob images are saved', async () => {
+  const page = await open('/engine.html');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  assert.ok(Object.keys(files).some((name) => name.endsWith('.ttf')), 'font used only by a frame');
+  const { page: offline } = await ext.openOffline(files);
+  assert.deepEqual(await offline.$$eval('#a, #b', (els) => els.map((e) => getComputedStyle(e).color)), ['rgb(1, 1, 1)', 'rgb(2, 2, 2)']);
+  assert.deepEqual(await offline.$$eval('iframe', (els) => els.map((f) => f.contentDocument.querySelector('#blob').naturalWidth > 0)), [true, true]);
+  const cue = await offline.evaluate(async () => {
+    const { track } = document.querySelector('track');
+    track.mode = 'showing';
+    for (let i = 0; i < 20 && !track.cues?.length; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    return track.cues?.[0]?.text;
+  });
+  assert.match(cue, /CAPTION/);
+  await offline.close();
+  await page.close();
+});
+
+test('interactive captures isolate scripts of iframes from other sites', async () => {
+  const page = await open('/engine.html', { interactive: true });
+  await page.evaluate(() => { delete document.body.dataset.reached; });
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  const { page: offline } = await ext.openOffline(files);
+  assert.deepEqual(await offline.$$eval('iframe', (els) => els.map((f) => f.sandbox.contains('allow-same-origin'))), [true, false]);
+  assert.equal((await offline.evaluate(() => document.body.dataset.reached)).match(/about:/g).length, 1);
+  await offline.close();
+  await page.close();
+});
+
+test('stopping a capture does not disturb its retry', async () => {
+  const page = await open('/index.html');
+  await page.evaluate(() => { document.body.append(Object.assign(new Image(), { src: '/slow.png' })); });
+  const popup = await ext.browser.newPage();
+  await popup.goto(ext.optionsUrl());
+  const before = (await readdir(ext.downloads)).length;
+  await page.bringToFront();
+  const done = await popup.evaluate(async (url) => {
+    const { id: tabId } = (await chrome.tabs.query({})).find((t) => t.url === url);
+    let completed = 0;
+    chrome.runtime.onMessage.addListener((m) => { if (m.type === 'CAPTURE_COMPLETE') completed++; });
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const start = () => chrome.runtime.sendMessage({ type: 'START_CAPTURE', tabId, options: { exportMode: 'zip' } });
+    await start();
+    await pause(300);
+    await chrome.runtime.sendMessage({ type: 'STOP_CAPTURE', tabId });
+    await start();
+    for (let i = 0; i < 100 && !completed; i++) await pause(200);
+    await pause(3000);
+    return completed;
+  }, page.url());
+  assert.equal(done, 1);
+  assert.equal((await readdir(ext.downloads)).length - before, 1);
+  await popup.close();
+  await page.close();
 });

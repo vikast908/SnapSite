@@ -13,8 +13,7 @@ const els = {
   denylist: document.getElementById('denylist'),
   redact: document.getElementById('redact'),
   skipVideo: document.getElementById('skipVideo'),
-  replaceIframesWithPoster: document.getElementById('replaceIframesWithPoster'),
-  stripScripts: document.getElementById('stripScripts'),
+  interactive: document.getElementById('interactive'),
   saveBtn: document.getElementById('saveBtn'),
   saved: document.getElementById('saved'),
   presetSocial: document.getElementById('presetSocial'),
@@ -58,8 +57,7 @@ async function loadSettings() {
   // Checkboxes
   if (els.redact) els.redact.checked = opts.redact ?? defaults.redact;
   if (els.skipVideo) els.skipVideo.checked = opts.skipVideo ?? defaults.skipVideo;
-  if (els.replaceIframesWithPoster) els.replaceIframesWithPoster.checked = opts.replaceIframesWithPoster ?? defaults.replaceIframesWithPoster;
-  if (els.stripScripts) els.stripScripts.checked = opts.stripScripts ?? defaults.stripScripts;
+  if (els.interactive) els.interactive.checked = opts.interactive ?? defaults.interactive;
 
   // Denylist
   const denylist = opts.denylist ?? defaults.denylist;
@@ -87,8 +85,7 @@ async function saveSettings() {
     concurrency: getNum(els.concurrency, defaults.concurrency),
     redact: els.redact?.checked ?? defaults.redact,
     skipVideo: els.skipVideo?.checked ?? defaults.skipVideo,
-    replaceIframesWithPoster: els.replaceIframesWithPoster?.checked ?? defaults.replaceIframesWithPoster,
-    stripScripts: els.stripScripts?.checked ?? defaults.stripScripts,
+    interactive: els.interactive?.checked ?? defaults.interactive,
     denylist: denylistLines
   };
 
