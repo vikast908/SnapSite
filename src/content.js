@@ -2698,15 +2698,11 @@ const CONFIG = Object.assign({
     // Pass 2: srcset (comma-separated URL + descriptor pairs)
     const SRCSET_RE = /\b(srcset|imagesrcset)(\s*=\s*)(["'])([^"']+)\3/gi;
     modifiedHtml = modifiedHtml.replace(SRCSET_RE, (match, attr, eq, quote, value) => {
-      const rewritten = value.split(',').map(part => {
-        const trimmed = part.trim();
-        if (!trimmed) return part;
-        const spaceIdx = trimmed.search(/\s/);
-        const srcUrl = spaceIdx === -1 ? trimmed : trimmed.substring(0, spaceIdx);
-        const descriptor = spaceIdx === -1 ? '' : trimmed.substring(spaceIdx);
+      // Candidates end at a comma followed by whitespace; data: URLs contain commas themselves.
+      const rewritten = value.replace(/([^\s,]\S*[^\s,]|[^\s,])(?=\s|,|$)(\s+[\d.]+[wxh])?/g, (part, srcUrl, descriptor = '') => {
         const rep = urlMap.get(srcUrl);
         return rep ? `${rep}${descriptor}` : part;
-      }).join(', ');
+      });
       return `${attr}${eq}${quote}${rewritten}${quote}`;
     });
 
