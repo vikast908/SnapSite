@@ -3972,6 +3972,9 @@ const CONFIG = Object.assign({
 
     finalHtml = SnapSiteSanitize.sanitizeHtml(finalHtml, CONFIG);
 
+    const describe = CONFIG.redact ? SnapSiteSanitize.redactText : (text) => text;
+    const pageTitle = describe(document.title);
+
     // ==================== CRAWL MODE BRANCH (v2.0) ====================
     if (isCrawlMode) {
       console.log('[SnapSite] Crawl mode: Sending page data to background...');
@@ -4020,8 +4023,8 @@ const CONFIG = Object.assign({
       browserAPI.runtime.sendMessage({
         type: 'PAGE_CAPTURED',
         pageData: {
-          url: window.location.href,
-          title: document.title,
+          url: describe(window.location.href),
+          title: pageTitle,
           html: finalHtml
         },
         links: links
@@ -4093,8 +4096,8 @@ const CONFIG = Object.assign({
     const activeLibsFromGlobals = Object.entries(globalLibraryFlags).filter(([_, v]) => v).map(([k]) => k);
     const readme = `# Captured Page Information
 
-URL: ${window.location.href}
-Title: ${document.title}
+URL: ${describe(window.location.href)}
+Title: ${pageTitle}
 Captured: ${new Date().toISOString()}
 SnapSite Version: 2.1.0
 
