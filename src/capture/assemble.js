@@ -1,4 +1,5 @@
 // Turns frame snapshots into one page record plus content-addressed assets.
+import '../sanitize.js';
 import { rewriteCss } from './css.js';
 
 const EXTENSIONS = {
@@ -57,10 +58,15 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
   const stored = new Map();
   const downloads = new Map();
   const styles = new Map();
+  const imports = new Map(); // stylesheet URL -> URLs it waits for
   const declaredFonts = new Set();
+  // Frames share stylesheets, so a font used by any frame is kept. null: a frame's list was incomplete.
+  const loaded = frames.every((frame) => frame.loaded) ? new Set(frames.flatMap((frame) => frame.loaded)) : null;
   const limit = limiter(config.concurrency);
   const deadline = Date.now() + config.maxMillis;
+  const maxBytes = config.maxZipMB * 1024 * 1024;
   let bytes = 0;
+  let downloaded = frames.reduce((sum, frame) => sum + frame.html.length, 0);
   let done = 0;
   let failed = 0;
 
@@ -91,13 +97,15 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
     return dataUrl ? (await fetch(dataUrl)).blob() : null;
   }
 
-  function download(url) {
+  function download(url, maxSize = Infinity) {
     if (!downloads.has(url)) {
       const overLimit = downloads.size >= config.maxAssets;
       downloads.set(url, limit(async () => {
         let blob = null;
-        if (!overLimit && Date.now() < deadline && bytes < config.maxZipMB * 1024 * 1024) {
+        if (!overLimit && Date.now() < deadline && downloaded < maxBytes) {
           blob = await request(url).catch(() => null);
+          if (blob && (blob.size > maxSize || downloaded + blob.size > maxBytes)) blob = null;
+          downloaded += blob?.size ?? 0;
         }
         if (!blob?.size) failed++;
         onProgress({ done: ++done, total: downloads.size });
@@ -116,24 +124,36 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
 
   async function asset(url, kind) {
     if (known.has(url)) return reuse(url);
-    const blob = await download(url);
+    const blob = await download(url, kind === 'media' ? config.maxMediaMB * 1024 * 1024 : undefined);
     if (!blob) return null;
     if (kind !== 'media' && kind !== 'script' && blob.type.startsWith('text/html')) return null;
-    if (kind === 'media' && blob.size > config.maxMediaMB * 1024 * 1024) return null;
     const name = await store(blob, url);
     if (url.startsWith('http')) stored.set(url, { name, uses: [name] });
     return name;
   }
 
-  // Returns the stored file name of a stylesheet, or null.
-  function stylesheet(url, loaded, chain = []) {
-    if (chain.includes(url)) return Promise.resolve(null);
+  const waitsFor = (url, target) => url === target || [...(imports.get(url) ?? [])].some((next) => waitsFor(next, target));
+
+  // Browsers refuse to load captions from file: pages, so they are embedded.
+  async function captions(url) {
+    const blob = await download(url);
+    if (!blob) return MISSING;
+    const text = await blob.text();
+    return `data:text/vtt;charset=utf-8,${encodeURIComponent(config.redact ? globalThis.SnapSiteSanitize.redactText(text) : text)}`;
+  }
+
+  // Returns the stored file name of a stylesheet, or null. An import that closes a cycle is dropped.
+  function stylesheet(url, importer) {
     if (known.has(url)) return Promise.resolve(reuse(url));
+    if (importer) {
+      if (waitsFor(url, importer)) return Promise.resolve(null);
+      imports.set(importer, (imports.get(importer) ?? new Set()).add(url));
+    }
     if (!styles.has(url)) {
       styles.set(url, (async () => {
         const blob = await download(url);
         if (!blob) return null;
-        const css = await processCss(await blob.text(), url, loaded, '', [...chain, url]);
+        const css = await processCss(await blob.text(), url, '', url);
         const name = await store(new Blob([css], { type: 'text/css' }), url);
         const uses = [name, ...[...css.matchAll(/[0-9a-f]{32}\.\w+/g)].map(([file]) => file)];
         for (const file of uses) for (const entry of stored.values()) if (entry.name === file) entry.uses.forEach((n) => uses.includes(n) || uses.push(n));
@@ -144,7 +164,7 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
     return styles.get(url);
   }
 
-  async function processCss(css, base, loaded, prefix, chain = []) {
+  async function processCss(css, base, prefix, importer) {
     return rewriteCss(css, async ({ url, type }) => {
       let full;
       try {
@@ -155,7 +175,7 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
       if (full.startsWith('data:')) return full;
       if (!/^(https?|blob):/.test(full)) return MISSING;
       if (type === 'import') {
-        const name = await stylesheet(full, loaded, chain);
+        const name = await stylesheet(full, importer);
         return name ? prefix + name : MISSING;
       }
       if (type === 'font') declaredFonts.add(full);
@@ -179,13 +199,13 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
   }
 
   async function resolveFrame(frame) {
-    const loaded = frame.loaded && new Set(frame.loaded);
     const values = await Promise.all(frame.refs.map(async (ref) => {
       if (ref.kind === 'css') {
-        const css = await processCss(ref.text, ref.base, loaded, 'assets/');
+        const css = await processCss(ref.text, ref.base, 'assets/');
         return css.replace(/<\/(style)/gi, '<\\/$1');
       }
-      const name = ref.kind === 'style' ? await stylesheet(ref.url, loaded) : await asset(ref.url, ref.kind);
+      if (ref.kind === 'track') return captions(ref.url);
+      const name = ref.kind === 'style' ? await stylesheet(ref.url) : await asset(ref.url, ref.kind);
       return name ? `assets/${name}` : MISSING;
     }));
     const html = frame.html.replace(REF, (_, index) => values[index]);
@@ -207,16 +227,18 @@ export async function assemble(frames, config, fetchFromPage, onProgress = () =>
   const scripts = config.interactive && !config.redact ? "'unsafe-inline' 'unsafe-eval' 'self' file: data: blob:" : "'none'";
   const policy = `default-src 'self' file: data: blob: 'unsafe-inline'; script-src ${scripts}; connect-src 'none'`;
   const capturedAt = new Date().toISOString();
+  const address = config.redact ? globalThis.SnapSiteSanitize.redactUrl(top.url) : top.url;
   const head = '<meta charset="utf-8">'
     + `<meta http-equiv="Content-Security-Policy" content="${policy}">`
-    + `<meta name="snapsite-source" content="${escapeAttribute(top.url)}">`
+    + `<meta name="snapsite-source" content="${escapeAttribute(address)}">`
     + `<meta name="snapsite-date" content="${capturedAt}">`;
   const html = top.doctype + fillFrames(resolved[0]).replace(/<head(\s[^>]*)?>/i, (tag) => tag + head);
 
   return {
     page: {
       url: top.url,
-      title: top.title || top.url,
+      title: top.title || address,
+      redacted: Boolean(config.redact),
       capturedAt,
       html,
       text: frames.map((frame) => frame.text).filter(Boolean).join('\n\n'),

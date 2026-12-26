@@ -27,7 +27,9 @@ export async function capturePage(tabId, config, { report = () => {}, known } = 
     .sort((a, b) => a.frameId - b.frameId);
   if (!frames.length || frames[0].frameId !== 0) throw new Error('This page cannot be captured.');
 
-  const fetchFromPage = async (url) => (await run('fetchFromPage', [url]).catch(() => []))[0]?.result ?? null;
+  // Only the frame that created a blob: URL can read it.
+  const fetchFromPage = async (url) => (await run('fetchFromPage', [url], url.startsWith('blob:')).catch(() => []))
+    .find(({ result }) => result)?.result ?? null;
   return assemble(frames.map(({ result }) => result), config, fetchFromPage, ({ done, total }) => {
     report({ phase: 'downloading', status: `${done} of ${total} files`, done, total });
   }, known);

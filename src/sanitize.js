@@ -1,12 +1,13 @@
 // Privacy and content filters applied to a captured document before it is saved.
 (function () {
   const MASK = '[redacted]';
-  const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+  const EMAIL = /[\w.+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+/gi;
   const PHONE = /(?<![\w.])\+?\(?\d{1,4}\)?(?:[\s.-]\(?\d{2,5}\)?){2,4}(?![\w.])/g;
+  const INTERNATIONAL_PHONE = /(?<![\w+])\+\d{9,15}(?!\d)/g;
   const CARD = /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g;
   const TOKEN = /\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}\b/g;
   const SECRET_META = /csrf|xsrf|token|nonce/i;
-  const TEXT_ATTRIBUTES = ['title', 'alt', 'placeholder', 'aria-label', 'content', 'value', 'data-gi-content'];
+  const TEXT_ATTRIBUTES = ['title', 'alt', 'placeholder', 'aria-label', 'content', 'value'];
 
   function passesLuhn(digits) {
     let sum = 0;
@@ -26,7 +27,14 @@
         const digits = m.replace(/\D/g, '').length;
         return digits >= 9 && digits <= 15 && !/^\d{4}-\d{2}-\d{2}/.test(m) ? MASK : m;
       })
+      .replace(INTERNATIONAL_PHONE, MASK)
       .replace(TOKEN, MASK);
+  }
+
+  // The address of a saved page. Its host stays, so the address remains valid.
+  function redactUrl(url) {
+    const { origin, pathname, search, hash } = new URL(url);
+    return origin + redactText(pathname + search + hash);
   }
 
   // Includes <template> contents, which querySelectorAll does not reach.
@@ -54,11 +62,15 @@
   }
 
   function redact(root) {
+    root.querySelectorAll('[contenteditable]:not([contenteditable="false" i])').forEach((el) => { el.textContent = ''; });
+    root.querySelectorAll('[data-gi-content]').forEach((el) => el.removeAttribute('data-gi-content'));
     root.querySelectorAll('input, textarea').forEach((el) => {
       if (el.matches('[type="submit" i], [type="button" i], [type="reset" i]')) return;
       el.removeAttribute('value');
       if (el.localName === 'textarea') el.textContent = '';
     });
+    root.querySelectorAll('[checked]').forEach((el) => el.removeAttribute('checked'));
+    root.querySelectorAll('option[selected]').forEach((el) => el.removeAttribute('selected'));
     const doc = root.ownerDocument || root;
     const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_COMMENT);
     while (walker.nextNode()) {
@@ -72,8 +84,24 @@
         const value = el.getAttribute(name);
         if (value && !value.startsWith('data:')) el.setAttribute(name, redactText(value));
       }
-      const href = el.getAttribute('href');
-      if (href && /^(mailto|tel):/i.test(href)) el.removeAttribute('href');
+      for (const { name, value } of [...el.attributes]) {
+        if (/^(href|action|formaction|data-snapsite-src)$/i.test(name)) {
+          if (/^(mailto|tel):/i.test(value)) el.removeAttribute(name);
+          // Paths stay readable, because long page names look like tokens.
+          else if (!value.startsWith('data:')) el.setAttribute(name, value.replace(/[?#].*$/s, redactText));
+        } else if (/^data-(?!gi-|snapsite-)/i.test(name) && !/^(data:|assets\/)/.test(value)) {
+          el.setAttribute(name, redactText(value));
+        }
+      }
+    });
+  }
+
+  function sanitizeFrames(root, options) {
+    root.querySelectorAll('iframe, frame').forEach((el) => {
+      if (el.hasAttribute('srcdoc')) el.setAttribute('srcdoc', sanitizeHtml(el.getAttribute('srcdoc'), options));
+      // Frames saved from a URL are cleaned when downloaded; the sandbox covers documents written into data: URLs.
+      if (options.stripScripts || options.redact) el.setAttribute('sandbox', '');
+      if (options.redact && /^data:text\/html(?!;base64)/i.test(el.getAttribute('src') || '')) el.removeAttribute('src');
     });
   }
 
@@ -91,10 +119,11 @@
 
   function sanitizeHtml(html, options) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
+    eachRoot(doc, (root) => sanitizeFrames(root, options));
     sanitizeDocument(doc, options);
     const type = doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : '<!DOCTYPE html>';
     return `${type}\n${doc.documentElement.outerHTML}`;
   }
 
-  globalThis.SnapSiteSanitize = { redactText, sanitizeDocument, sanitizeHtml };
+  globalThis.SnapSiteSanitize = { redactText, redactUrl, sanitizeDocument, sanitizeHtml };
 })();

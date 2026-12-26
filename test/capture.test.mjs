@@ -1,5 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdir } from 'node:fs/promises';
 import { launch, serveFixtures } from './harness.mjs';
 
 let ext;
@@ -86,5 +87,106 @@ test('settings page saves options where captures read them', async () => {
   await page.waitForSelector('#saved.show');
   const saved = await page.evaluate(() => chrome.storage.sync.get('snapsiteOptions'));
   assert.equal(saved.snapsiteOptions.redact, true);
+  await page.close();
+});
+
+async function open(path, options = {}) {
+  await ext.setOptions(options);
+  const page = await ext.browser.newPage();
+  await page.goto(site.url + path);
+  return page;
+}
+
+test('stylesheet images and mixed srcset values survive', async () => {
+  const page = await open('/review.html');
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  const html = files['index.html'].toString();
+  const { page: offline, requests } = await ext.openOffline(files);
+  assert.match(await offline.$eval('.bg', (e) => getComputedStyle(e).backgroundImage), /assets\/[0-9a-f]{32}\.png/);
+  assert.ok(await offline.$eval('#set', (e) => e.naturalWidth) > 0);
+  assert.deepEqual(requests, []);
+  assert.match(await offline.$eval('#legacy', (e) => e.contentDocument.body.textContent), /café/);
+  await offline.close();
+  assert.ok(!html.includes('FRAME-SECRET-1'));
+  await page.close();
+});
+
+test('redaction covers frames, rich text and archive metadata', async () => {
+  const page = await open('/review.html?invite=kim%40example.com', { redact: true });
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<video src="clip.mp4"><track default src="data:text/vtt,WEBVTT%0A%0A00:00.000 --> 00:01.000%0AINLINE-CUE tom@example.com"></video>');
+  });
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  let all = Object.values(files).map(String).join('\n');
+  all += [...all.matchAll(/data:text\/html[^,]*;base64,([A-Za-z0-9+/=]+)/g)].map(([, data]) => Buffer.from(data, 'base64').toString()).join('\n');
+  for (const secret of ['jane@example.com', 'inner@example.com', 'my private note', 'FRAME-SECRET-1', 'FRAME-SECRET-2',
+    'tom@example.com', 'tom%40example.com', 'kim%40example.com', 'sam%40example.com', 'pat@example.com', '0a1b2c3d4e5f60718293a4b5c6d7e8f9', '+14155550100']) assert.ok(!all.includes(secret), secret);
+  assert.doesNotMatch(all, /<option[^>]* selected|<input[^>]* checked/);
+  assert.match(all, /INLINE-CUE/);
+  assert.match(all, /review2\.html\?token=\[redacted\]/);
+  await page.close();
+});
+
+test('the size limit covers files that would cross it', async () => {
+  const page = await open('/index.html', { maxZipMB: 1 });
+  const { zipBytes } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  assert.ok(zipBytes <= 1024 * 1024, String(zipBytes));
+  await page.close();
+});
+
+test('circular imports, captions, iframe fonts and iframe blob images are saved', async () => {
+  const page = await open('/engine.html');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  assert.ok(Object.keys(files).some((name) => name.endsWith('.ttf')), 'font used only by a frame');
+  const { page: offline } = await ext.openOffline(files);
+  assert.deepEqual(await offline.$$eval('#a, #b', (els) => els.map((e) => getComputedStyle(e).color)), ['rgb(1, 1, 1)', 'rgb(2, 2, 2)']);
+  assert.deepEqual(await offline.$$eval('iframe', (els) => els.map((f) => f.contentDocument.querySelector('#blob').naturalWidth > 0)), [true, true]);
+  const cue = await offline.evaluate(async () => {
+    const { track } = document.querySelector('track');
+    track.mode = 'showing';
+    for (let i = 0; i < 20 && !track.cues?.length; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    return track.cues?.[0]?.text;
+  });
+  assert.match(cue, /CAPTION/);
+  await offline.close();
+  await page.close();
+});
+
+test('interactive captures isolate scripts of iframes from other sites', async () => {
+  const page = await open('/engine.html', { interactive: true });
+  await page.evaluate(() => { delete document.body.dataset.reached; });
+  const { files } = await ext.capture(page, { type: 'START_CAPTURE', options: { exportMode: 'zip' } });
+  const { page: offline } = await ext.openOffline(files);
+  assert.deepEqual(await offline.$$eval('iframe', (els) => els.map((f) => f.sandbox.contains('allow-same-origin'))), [true, false]);
+  assert.equal((await offline.evaluate(() => document.body.dataset.reached)).match(/about:/g).length, 1);
+  await offline.close();
+  await page.close();
+});
+
+test('stopping a capture does not disturb its retry', async () => {
+  const page = await open('/index.html');
+  await page.evaluate(() => { document.body.append(Object.assign(new Image(), { src: '/slow.png' })); });
+  const popup = await ext.browser.newPage();
+  await popup.goto(ext.optionsUrl());
+  const before = (await readdir(ext.downloads)).length;
+  await page.bringToFront();
+  const done = await popup.evaluate(async (url) => {
+    const { id: tabId } = (await chrome.tabs.query({})).find((t) => t.url === url);
+    let completed = 0;
+    chrome.runtime.onMessage.addListener((m) => { if (m.type === 'CAPTURE_COMPLETE') completed++; });
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const start = () => chrome.runtime.sendMessage({ type: 'START_CAPTURE', tabId, options: { exportMode: 'zip' } });
+    await start();
+    await pause(300);
+    await chrome.runtime.sendMessage({ type: 'STOP_CAPTURE', tabId });
+    await start();
+    for (let i = 0; i < 100 && !completed; i++) await pause(200);
+    await pause(3000);
+    return completed;
+  }, page.url());
+  assert.equal(done, 1);
+  assert.equal((await readdir(ext.downloads)).length - before, 1);
+  await popup.close();
   await page.close();
 });
