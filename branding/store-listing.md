@@ -8,7 +8,7 @@ Save web pages and whole sites offline, with their images, fonts and styles.
 
 ## Description
 
-Take the web page with you. SnapSite saves the page you are reading, or a whole site, as files that open without a connection.
+Save any web page and open it offline. SnapSite saves the page you are reading, or a whole site, as files that open without a connection.
 
 SAVE A PAGE
 Open the popup and click Save page. You get a ZIP folder, or one HTML file with everything inside it. SnapSite copies the page as your browser shows it, after its scripts have run and with you signed in.
@@ -33,6 +33,12 @@ PRIVATE
 Your pages stay on your computer. There is no account, no analytics and no server. Turn on redaction to hide emails, card numbers, form entries and most phone numbers. It does not hide names or images, so check a file before you share it.
 
 Free and open source: https://github.com/vikast908/SnapSite
+
+Screenshots show the Lighthouse article from Wikipedia (CC BY-SA 4.0). Lighthouse photo by Walter Rademacher, edited by Lämpel (CC BY-SA 3.0). SnapSite is not connected with Wikipedia.
+
+## Single purpose
+
+Save web pages, one at a time or a whole site, as files the user can open offline.
 
 ## Permission justifications
 
