@@ -118,9 +118,6 @@ browserAPI.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
 
     case 'STOP_CAPTURE':
-      // We can't interrupt the content script IIFE cleanly, but we can clear
-      // the tracking state and tell the popup to reset. The content script
-      // will finish its current operation (download/zip) and exit on its own.
       if (message.tabId) {
         capturingTabs.delete(message.tabId);
         clearStatus(message.tabId);
@@ -224,7 +221,10 @@ async function handleStartCapture(tabId, sendResponse) {
     const config = await getEffectiveConfig();
     const exportMode = capturingOptions.get(tabId)?.exportMode || 'zip';
     capturingOptions.delete(tabId);
-    const id = await savePage(await capturePage(tabId, config, report));
+    const captured = await capturePage(tabId, config, report);
+    // Stopping clears the tab from this set; the popup has already been told.
+    if (!capturingTabs.has(tabId)) return;
+    const id = await savePage(captured);
     try {
       report({ phase: 'saving', status: 'Saving the file' });
       await downloadPage(id, exportMode);

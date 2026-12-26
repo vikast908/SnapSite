@@ -39,7 +39,7 @@
     }
     window.scrollTo({ left: start[0], top: start[1], behavior: 'instant' });
     const deadline = Date.now() + 4000;
-    const pending = () => [...document.images].some((img) => !img.complete && img.getClientRects().length);
+    const pending = () => [...document.images].some((img) => img.currentSrc && !img.complete && img.getClientRects().length);
     while (pending() && Date.now() < deadline) await pause(100);
     await Promise.race([document.fonts.ready, pause(1000)]);
     await pause(200);
