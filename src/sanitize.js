@@ -79,9 +79,19 @@
     });
   }
 
+  function sanitizeFrames(root, options) {
+    root.querySelectorAll('iframe, frame').forEach((el) => {
+      if (el.hasAttribute('srcdoc')) el.setAttribute('srcdoc', sanitizeHtml(el.getAttribute('srcdoc'), options));
+      // Frames saved from a URL are cleaned when downloaded; the sandbox covers documents written into data: URLs.
+      if (options.stripScripts || options.redact) el.setAttribute('sandbox', '');
+      if (options.redact && /^data:text\/html(?!;base64)/i.test(el.getAttribute('src') || '')) el.removeAttribute('src');
+    });
+  }
+
   function sanitizeDocument(doc, options = {}) {
     eachRoot(doc, (root) => {
       removeSecrets(root);
+      sanitizeFrames(root, options);
       // Page scripts often carry account data as inline JSON, so redaction removes them too.
       if (options.stripScripts || options.redact) removeScripts(root);
       if (options.skipVideo) root.querySelectorAll('video source, video track').forEach((el) => el.remove());

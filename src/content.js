@@ -2493,7 +2493,10 @@ const CONFIG = Object.assign({
             });
           }
 
-          const blob = await downloadWithTimeout(url, info);
+          let blob = await downloadWithTimeout(url, info);
+          if (blob?.type.startsWith('text/html')) {
+            blob = new Blob([SnapSiteSanitize.sanitizeHtml(await blob.text(), CONFIG)], { type: blob.type });
+          }
           if (blob) {
             downloadedBytes += blob.size;
             try {
