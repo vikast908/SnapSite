@@ -55,6 +55,12 @@ const crawlState = {
   pageCount: 0
 };
 
+// Pages of a crawl that ended with the browser or the worker. Runs before any crawl can start.
+const leftoversRemoved = browserAPI.storage.local.get(null).then((stored) => {
+  const keys = Object.keys(stored).filter((key) => key.startsWith('snapsite_crawl_page_'));
+  return browserAPI.storage.local.remove(keys);
+}).catch((error) => console.warn('[SnapSite BG] Could not remove old crawl pages:', error.message));
+
 function resetCrawlState() {
   // Best-effort cleanup of streamed page HTML in chrome.storage.local.
   // Fire-and-forget: the reset itself is synchronous, but unused keys
@@ -341,6 +347,7 @@ async function handleStartCrawl(tabId, options, sendResponse) {
   }
 
   try {
+    await leftoversRemoved;
     // Get the current tab URL
     const tab = await browserAPI.tabs.get(tabId);
     const startUrl = tab.url;
