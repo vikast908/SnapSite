@@ -346,6 +346,11 @@ async function handleStartCrawl(tabId, options, sendResponse) {
     const startUrl = tab.url;
     const urlObj = new URL(startUrl);
 
+    const denylist = compileDenylist((await getEffectiveConfig()).denylist);
+    if (denylist.some((pattern) => pattern.test(normalizeUrl(startUrl)))) {
+      throw new Error('This page matches a blocked pattern in Settings.');
+    }
+
     // Reset and initialize crawl state
     resetCrawlState();
     crawlState.isRunning = true;
@@ -354,7 +359,7 @@ async function handleStartCrawl(tabId, options, sendResponse) {
     crawlState.currentTabId = tabId;
     crawlState.startTime = Date.now();
     crawlState.crawlDelay = options.crawlDelay || 500;
-    crawlState.denylist = compileDenylist((await getEffectiveConfig()).denylist);
+    crawlState.denylist = denylist;
 
     // Add starting URL to queue
     const normalizedStart = normalizeUrl(startUrl);
